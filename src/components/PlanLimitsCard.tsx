@@ -40,7 +40,7 @@ export function PlanLimitsCard({ limits: l, save, statusLineReady }: Props) {
         <li><strong>Codex</strong>: your real 5-hour and weekly usage from its own logs. Nothing to set up.</li>
         <li>
           <strong>Copilot</strong>: an <em>estimate</em> of this month's AI credits, counted from this computer's
-          Copilot CLI logs (VS Code chat and other devices aren't included). Resets on the 1st (UTC). Pick your plan:
+          Copilot CLI and Visual Studio logs (other devices aren't included). Resets on the 1st (UTC). Pick your plan:
         </li>
       </ul>
       <label className="check-row wait-row">

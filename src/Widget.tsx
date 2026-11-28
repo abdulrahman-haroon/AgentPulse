@@ -53,7 +53,7 @@ function groupByAgent(d: Dashboard): Group[] {
       .filter(Boolean)
       .join(" · ");
     // Copilot bills per request, so its "today" is tokens, not dollars.
-    const today = !t ? "" : p === "copilot" ? `${tokens(t.tokens)} tok` : money(t.cost);
+    const today = !t ? "" : p !== "copilot" ? money(t.cost) : t.tokens ? `${tokens(t.tokens)} tok` : ""; // Visual Studio logs no tokens
     return { provider: p, label: label(p), sessions, today, counts, limits: d.limits.filter((l) => l.provider === p) };
   })
     .filter((g) => g.sessions.length > 0 || g.limits.length > 0)
@@ -166,7 +166,7 @@ export default function Widget() {
                       <ul className="w-list">
                         {g.sessions.slice(0, ROWS_PER_GROUP).map((s) => (
                           <li key={s.id}>
-                            <button className={`w-row w-row-${s.state}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in VS Code`}>
+                            <button className={`w-row w-row-${s.state}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
                               <StatusDot state={s.state} />
                               <span className="w-main">
                                 <span className="w-line">

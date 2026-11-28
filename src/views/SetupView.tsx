@@ -76,7 +76,7 @@ export function SetupView({ status, setStatus, recheck, update, sources }: Props
           </p>
           <ul className="sources">
             {sources.map((x) => (
-              <li key={x.provider} className={x.found ? "ok" : "missing"}>
+              <li key={x.path} className={x.found ? "ok" : "missing"}>
                 <ProviderTag provider={x.provider} />
                 <span className="source-main">
                   <strong>{x.label}</strong>

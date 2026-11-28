@@ -1,5 +1,6 @@
 //! Reads GitHub Copilot CLI session logs (`~/.copilot/session-state/<id>/events.jsonl`, older
-//! `<id>.jsonl`), read-only. Undocumented format; checked 2026-11-27 against the shape (not the
+//! `<id>.jsonl`) and Visual Studio's (same format under `%LOCALAPPDATA%/Microsoft/VisualStudio/CopilotCli`,
+//! but no `session.usage_record`), read-only. Undocumented format; checked 2026-11-27 against the shape (not the
 //! content) of 68 real sessions. Lines are `{"type", "data", "id", "timestamp", "parentId"}`.
 //! - session.start / session.resume: `context.cwd`, `selectedModel` → waiting for you
 //! - user.message (`content`), assistant.turn_start → working. NOT assistant.turn_end: Copilot ends
@@ -36,6 +37,36 @@ const HANDLED: &[&str] = &[
     "subagent.completed",
     "subagent.failed",
 ];
+
+/// `entrypoint` of sessions from Visual Studio's own Copilot folder.
+pub const VISUAL_STUDIO: &str = "visual-studio";
+
+pub fn mark_visual_studio(d: &mut FileData, session: &str) {
+    let m = d.meta.entry(session.to_string()).or_default();
+    m.provider = Provider::Copilot;
+    m.entrypoint = VISUAL_STUDIO.into();
+}
+
+/// One billed request (or, for Visual Studio, one finished task).
+fn push_usage(d: &mut FileData, session: &str, id: Option<&str>, ts: Timestamp, model: Option<&str>, (input, output): (u64, u64), nano_aiu: f64) {
+    let cwd = d.meta.get(session).map(|m| m.cwd.as_str()).unwrap_or_default();
+    let project = if cwd.is_empty() { "unknown".to_string() } else { logs::project_name(cwd) };
+    let model = model.map(str::to_string).or_else(|| d.model.clone()).unwrap_or_else(|| "copilot".into());
+    d.push_request(Request {
+        provider: Provider::Copilot,
+        key: id.map(|id| format!("copilot:{id}")),
+        ts,
+        session: session.to_string(),
+        project,
+        model: logs::one_line(&model, 64),
+        tokens: input + output, // shortcut: cache tokens left out; unclear whether input already includes them
+        output,
+        cost: None,
+        cache_saved: 0.0,
+        // Nano AI units; 1e9 = one GitHub AI credit ($0.01).
+        ai_credits: nano_aiu / 1e9,
+    });
+}
 
 /// First non-empty string under any of `keys`.
 fn text<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
@@ -100,7 +131,20 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
         }
         "assistant.turn_start" | "permission.completed" => m.last_stop = None,
         "permission.requested" => m.last_stop = Some("needs_input".into()),
-        "session.usage_checkpoint" | "abort" => m.last_stop = Some("end_turn".into()),
+        "abort" => m.last_stop = Some("end_turn".into()),
+        "session.usage_checkpoint" => {
+            m.last_stop = Some("end_turn".into());
+            // Visual Studio writes no usage records, only this running credit total per session.
+            if m.entrypoint == VISUAL_STUDIO {
+                let (Some(ts), Some(total)) = (ts, p["totalNanoAiu"].as_f64()) else { return };
+                let total = total as u64;
+                let used = total.saturating_sub(d.total);
+                d.total = total;
+                if used > 0 {
+                    push_usage(d, session, v["id"].as_str(), ts, None, (0, 0), used as f64);
+                }
+            }
+        }
         "session.shutdown" => {
             m.last_stop = Some("end_turn".into());
             m.ended = true;
@@ -109,23 +153,8 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
             let Some(ts) = ts else { return };
             let u = &p["usage"];
             let n = |k: &str| u[k].as_u64().unwrap_or(0);
-            let (input, output) = (n("inputTokens"), n("outputTokens"));
-            let project = if m.cwd.is_empty() { "unknown".to_string() } else { logs::project_name(&m.cwd) };
-            let model = text(u, &["model", "responseModel"]).map(str::to_string).or_else(|| d.model.clone()).unwrap_or_else(|| "copilot".into());
-            d.push_request(Request {
-                provider: Provider::Copilot,
-                key: v["id"].as_str().map(|id| format!("copilot:{id}")),
-                ts,
-                session: session.to_string(),
-                project,
-                model: logs::one_line(&model, 64),
-                tokens: input + output, // shortcut: cache tokens left out; unclear whether input already includes them
-                output,
-                cost: None,
-                cache_saved: 0.0,
-                // Nano AI units; 1e9 = one GitHub AI credit ($0.01).
-                ai_credits: u["copilotUsage"]["totalNanoAiu"].as_f64().unwrap_or(0.0) / 1e9,
-            });
+            let nano = u["copilotUsage"]["totalNanoAiu"].as_f64().unwrap_or(0.0);
+            push_usage(d, session, v["id"].as_str(), ts, text(u, &["model", "responseModel"]), (n("inputTokens"), n("outputTokens")), nano);
         }
         "subagent.started" | "subagent.completed" | "subagent.failed" => {
             let Some(id) = text(p, &["toolCallId", "tool_call_id", "agentId", "id"]) else { return };
@@ -183,6 +212,21 @@ mod tests {
         assert_eq!(r.ai_credits, 2.5);
         let a = &d.agents["t1"];
         assert_eq!((a.kind.as_str(), a.description.as_str(), a.background, a.finished), ("explore", "Find the router", true, false));
+    }
+
+    #[test]
+    fn visual_studio_counts_credits_from_the_running_total() {
+        let mut d = FileData::default();
+        mark_visual_studio(&mut d, "cs1");
+        for (id, total) in [("a", 2_000_000_000u64), ("b", 5_000_000_000), ("c", 5_000_000_000)] {
+            let line = format!(r#"{{"type":"session.usage_checkpoint","data":{{"totalNanoAiu":{total}}},"id":"{id}","timestamp":"2026-06-15T12:01:00Z"}}"#);
+            ingest(&mut d, &line, "cs1");
+        }
+        assert_eq!(d.requests.iter().map(|r| r.ai_credits).collect::<Vec<_>>(), [2.0, 3.0]);
+        assert_eq!((d.meta["cs1"].entrypoint.as_str(), d.meta["cs1"].last_stop.as_deref()), (VISUAL_STUDIO, Some("end_turn")));
+        // CLI sessions report usage per request; their checkpoints must not count twice
+        let cli = feed(&[START, r#"{"type":"session.usage_checkpoint","data":{"totalNanoAiu":9},"id":"d","timestamp":"2026-06-15T12:01:00Z"}"#]);
+        assert!(cli.requests.is_empty());
     }
 
     #[test]

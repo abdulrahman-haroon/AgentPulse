@@ -206,13 +206,16 @@ async fn open_session(app: AppHandle, id: String) -> Result<(), String> {
     .await
 }
 
-/// Brings up the session's project in VS Code, for any agent (widget row click, Codex/Copilot
-/// cards). The folder comes from our log index, never from the UI.
+/// Brings up the session's project where it lives (VS Code, or the Visual Studio window), for any
+/// agent (widget row click, Codex/Copilot cards). The folder comes from our log index, never from the UI.
 #[tauri::command]
 async fn focus_session(app: AppHandle, id: String) -> Result<(), String> {
     blocking(app, move |s| {
         let m = s.cache.lock().map_err(|e| e.to_string())?.meta().get(id.as_str()).map(|m| (*m).clone()).ok_or("Unknown session.")?;
         mark_checked(s, &id);
+        if m.entrypoint == copilot::VISUAL_STUDIO {
+            return actions::focus_visual_studio(&m.cwd);
+        }
         // Claude Code sessions that live in VS Code open their chat; the rest open their project.
         let in_extension = m.provider == Provider::Claude && m.entrypoint.contains("vscode");
         actions::open_in_vscode(&id, &m.cwd, in_extension)
@@ -441,6 +444,10 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 /// Passed by the login item so AgentPulse starts in the tray without opening a window.
 const MINIMIZED_FLAG: &str = "--minimized";
 
+/// Shows/hides the floating widget from anywhere while AgentPulse runs (tray included).
+/// Four keys on purpose: shorter combos are taken by editors (Ctrl+Alt+P is "attach" in Visual Studio).
+const WIDGET_HOTKEY: &str = "Ctrl+Shift+Alt+P";
+
 #[tauri::command]
 fn toggle_widget(app: AppHandle) {
     if let Some(w) = app.get_webview_window("widget") {
@@ -655,6 +662,7 @@ pub fn run() {
         // Must be first: a second launch just focuses the running instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -736,7 +744,21 @@ pub fn run() {
             }
 
             let open = MenuItem::with_id(app, "open", "Open AgentPulse", true, None::<&str>)?;
-            let widget = MenuItem::with_id(app, "widget", "Toggle floating widget", true, None::<&str>)?;
+            use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+            let hotkey = app.global_shortcut().on_shortcut(WIDGET_HOTKEY, |app, _, e| {
+                if e.state == ShortcutState::Pressed {
+                    toggle_widget(app.clone());
+                }
+            });
+            // Another program may own the combo: the app still works, the menu just doesn't offer it.
+            let widget_label = match hotkey {
+                Ok(()) => format!("Toggle floating widget ({WIDGET_HOTKEY})"),
+                Err(e) => {
+                    eprintln!("[agentpulse] widget hotkey unavailable: {e}");
+                    "Toggle floating widget".to_string()
+                }
+            };
+            let widget = MenuItem::with_id(app, "widget", widget_label, true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
             TrayIconBuilder::with_id("main")

@@ -18,6 +18,7 @@ function timeLabel(s: Session, now: number) {
 }
 
 function openLabel(s: Session) {
+  if (s.entrypoint === "visual-studio") return "Open in Visual Studio";
   if (s.provider !== "claude") return "Open in VS Code"; // other agents: their project; Resume/Reply drive `claude` only
   if (s.entrypoint.includes("vscode")) return "Open in VS Code";
   return s.state === "working" || s.state === "needs_you" ? null : "Resume in terminal";

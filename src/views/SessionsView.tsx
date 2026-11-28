@@ -54,7 +54,7 @@ function Row({ s, words }: { s: SessionRow; words: string[] }) {
           className="ghost"
           onClick={() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)).then(() => setError(null)).catch((e) => setError(String(e)))}
         >
-          {vscode || s.provider !== "claude" ? "Open in VS Code" : "Resume in terminal"}
+          {s.entrypoint === "visual-studio" ? "Open in Visual Studio" : vscode || s.provider !== "claude" ? "Open in VS Code" : "Resume in terminal"}
         </button>
       </div>
     </li>

@@ -166,6 +166,82 @@ pub fn open_in_vscode(id: &str, cwd: &str, open_chat: bool) -> Result<(), String
     Ok(())
 }
 
+/// Visual Studio titles its window "<solution> - <file> - Microsoft Visual Studio ...".
+fn is_vs_window(title: &str, names: &[String]) -> bool {
+    let t = title.to_lowercase();
+    t.contains(" - microsoft visual studio") && names.iter().any(|n| t.starts_with(&format!("{} - ", n.to_lowercase())))
+}
+
+/// What a window showing this folder may be called: its solution files (often a level or two
+/// down), or the folder itself.
+fn solution_names(dir: &Path) -> Vec<String> {
+    fn walk(dir: &Path, depth: u8, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sln") || x.eq_ignore_ascii_case("slnx")) {
+                out.extend(p.file_stem().map(|s| s.to_string_lossy().into_owned()));
+            } else if depth > 0 && e.file_type().is_ok_and(|t| t.is_dir()) && !matches!(e.file_name().to_str(), Some("node_modules" | ".git")) {
+                walk(&p, depth - 1, out);
+            }
+        }
+    }
+    let mut names: Vec<String> = dir.file_name().map(|s| s.to_string_lossy().into_owned()).into_iter().collect();
+    walk(dir, 2, &mut names);
+    names
+}
+
+/// Brings the Visual Studio window that has this folder open to the front. Never starts one, and
+/// Visual Studio has no link to a particular chat: its Copilot Chat panel shows the current one.
+#[cfg(windows)]
+pub fn focus_visual_studio(cwd: &str) -> Result<(), String> {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumWindows(callback: unsafe extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
+        fn IsWindowVisible(window: isize) -> i32;
+        fn GetWindowTextW(window: isize, text: *mut u16, max: i32) -> i32;
+        fn IsIconic(window: isize) -> i32;
+        fn ShowWindowAsync(window: isize, command: i32) -> i32;
+        fn SetForegroundWindow(window: isize) -> i32;
+    }
+    const SW_RESTORE: i32 = 9;
+    struct Search {
+        names: Vec<String>,
+        found: isize,
+    }
+    unsafe extern "system" fn visit(window: isize, param: isize) -> i32 {
+        // SAFETY: `param` is the `Search` below, alive and unshared for the whole EnumWindows call.
+        let search = unsafe { &mut *(param as *mut Search) };
+        let mut buf = [0u16; 512];
+        // SAFETY: the buffer is valid for the length passed.
+        let len = unsafe { if IsWindowVisible(window) == 0 { 0 } else { GetWindowTextW(window, buf.as_mut_ptr(), buf.len() as i32) } };
+        if is_vs_window(&String::from_utf16_lossy(&buf[..len.max(0) as usize]), &search.names) {
+            search.found = window;
+            return 0; // stop
+        }
+        1
+    }
+    let mut search = Search { names: solution_names(existing_dir(cwd)?), found: 0 };
+    // SAFETY: the callback matches the expected signature and `search` outlives the call.
+    unsafe { EnumWindows(visit, &mut search as *mut Search as isize) };
+    if search.found == 0 {
+        return Err("No Visual Studio window has this project open.".into());
+    }
+    // SAFETY: plain calls on a window handle; a window closed meanwhile just makes them fail.
+    unsafe {
+        if IsIconic(search.found) != 0 {
+            ShowWindowAsync(search.found, SW_RESTORE);
+        }
+        if SetForegroundWindow(search.found) == 0 {
+            return Err("Windows didn't let Visual Studio come to the front.".into());
+        }
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+pub fn focus_visual_studio(_cwd: &str) -> Result<(), String> {
+    Err("Visual Studio sessions can only be opened on Windows.".into())
+}
+
 /// The user just clicked us, so we may hand focus on: without this, Windows won't let the
 /// already-running VS Code come to the front (its taskbar button only flashes).
 #[cfg(windows)]
@@ -349,6 +425,28 @@ mod tests {
         assert!(!is_uuid("12345678-90ab-4cde-8f01-23456789abcg"));
         assert!(!is_uuid("--dangerously-skip-permissions-xxxxxx"));
         assert!(!is_uuid("12345678 90ab-4cde-8f01-23456789abc8"));
+    }
+
+    #[test]
+    fn finds_the_visual_studio_window_by_solution_name() {
+        let names = ["Shop".to_string()];
+        assert!(is_vs_window("Shop - pay.js - Microsoft Visual Studio Insiders (Administrator)", &names));
+        assert!(is_vs_window("shop - Microsoft Visual Studio", &names));
+        assert!(!is_vs_window("Shop2 - Microsoft Visual Studio", &names));
+        assert!(!is_vs_window("Shop - pay.js - Visual Studio Code", &names));
+        assert!(!is_vs_window("Shop - Notepad", &names));
+    }
+
+    #[test]
+    fn solution_names_include_the_folder_and_nested_solutions() {
+        let root = std::env::temp_dir().join(format!("agentpulse-sln-{}", std::process::id()));
+        let sub = root.join("Web").join("src");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("Shop.slnx"), "").unwrap();
+        let names = solution_names(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"Shop".to_string()));
     }
 
     #[test]

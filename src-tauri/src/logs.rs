@@ -308,12 +308,20 @@ pub struct LogCache {
 /// Where each agent keeps its session logs, honoring the same env overrides the agents do.
 pub fn roots(home: &Path) -> Vec<(PathBuf, Provider)> {
     let dir = |var: &str, default: &str| std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home.join(default));
-    vec![
+    let mut roots = vec![
         (claude_dir(home).join("projects"), Provider::Claude),
         (dir("CODEX_HOME", ".codex").join("sessions"), Provider::Codex),
         (dir("COPILOT_HOME", ".copilot").join("session-state"), Provider::Copilot),
-    ]
+    ];
+    // Visual Studio runs its own Copilot home. A COPILOT_HOME override (demo data) leaves it out.
+    if cfg!(windows) && std::env::var_os("COPILOT_HOME").is_none() {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData/Local"));
+        roots.push((local.join("Microsoft/VisualStudio").join(VS_COPILOT_DIR).join("session-state"), Provider::Copilot));
+    }
+    roots
 }
+
+const VS_COPILOT_DIR: &str = "CopilotCli";
 
 /// Session id for lines that don't name one: the file stem, or the folder for Copilot's `<id>/events.jsonl`.
 fn file_session(path: &Path) -> String {
@@ -386,6 +394,9 @@ impl LogCache {
                 *entry = CachedFile { offset: 0, data: FileData::default() }; // rewritten: start over
             }
             if f.len != entry.offset {
+                if f.provider == Provider::Copilot && f.path.components().any(|c| c.as_os_str() == VS_COPILOT_DIR) {
+                    crate::copilot::mark_visual_studio(&mut entry.data, &file_session(&f.path));
+                }
                 if let Ok(off) = tail(&f.path, entry.offset, &mut entry.data, &file_session(&f.path), f.provider) {
                     entry.offset = off;
                 }

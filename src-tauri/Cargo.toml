@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+# System-wide key combo for the floating widget (Rust side only; the webview gets no permission).
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 # Reopens the dashboard and floating widget where the user left them.
 tauri-plugin-window-state = "2"
