@@ -2,17 +2,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
 import { money, since, tokens } from "./format";
-import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon } from "./components/Icons";
+import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, GraphIcon, ListIcon } from "./components/Icons";
+import { Graph } from "./components/Graph";
 import { StatusDot } from "./components/StatusBadge";
 import { AgentList, providerName } from "./components/Agents";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { LimitBars } from "./components/Charts";
 import { Logo } from "./components/Logo";
 
-const WIDTH = 340;
 const ROWS_PER_GROUP = 4;
 const COMPACT_KEY = "agentpulse.widgetCompact";
 const FOLDED_KEY = "agentpulse.widgetFolded";
+const WIDENED_KEY = "agentpulse.widgetWidened";
+const GRAPH_KEY = "agentpulse.widgetGraph";
+const DEFAULT_WIDTH = 620; // same as the widget's width in tauri.conf.json
 const ORDER: Provider[] = ["claude", "copilot", "codex"];
 
 function when(s: Session, now: number) {
@@ -21,6 +24,14 @@ function when(s: Session, now: number) {
   if (s.state === "needs_you") return `waiting ${since(t, now)}`;
   return `done ${since(t, now)} ago`;
 }
+
+/** Where the session runs: the quickest way to tell two similar ones apart. */
+function where(s: Session) {
+  if (s.entrypoint === "visual-studio") return "Visual Studio";
+  return s.entrypoint.includes("vscode") ? "VS Code" : "terminal";
+}
+
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** localStorage can be unavailable; preferences then just don't persist. */
 function load<T>(key: string, fallback: T): T {
@@ -65,32 +76,88 @@ export default function Widget() {
   const [fast, setFast] = useState(false);
   const { data, reload } = useDashboard(fast ? 1500 : 3000);
   const [compact, setCompact] = useState(() => load(COMPACT_KEY, false));
+  const [graph, setGraph] = useState(() => load(GRAPH_KEY, false));
   const [folded, setFolded] = useState<Provider[]>(() => load(FOLDED_KEY, []));
   const [failed, setFailed] = useState<{ id: string; error: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const pending = data?.approvals.length ?? 0;
   useEffect(() => setFast(pending > 0), [pending]); // approvals count down: poll faster
 
-  // The window has no frame to resize by, so it follows its content's height.
+  // The window follows its content's height until the user drags it taller or shorter; that height
+  // lasts until the app restarts, so Auto height is always the default (it also applies while
+  // collapsed or while an approval must be fully visible). Width is the user's and is remembered.
+  const [height, setHeight] = useState<number | null>(null);
+  const manual = height !== null && !compact && pending === 0;
+  const wanted = useRef(height);
+  wanted.current = height;
+  const ours = useRef({ at: Date.now(), height: window.innerHeight }); // our own latest resize
+  const resize = (h: number) => {
+    ours.current = { at: Date.now(), height: h };
+    getCurrentWindow().setSize(new LogicalSize(window.innerWidth, h)).catch(() => {});
+  };
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const win = getCurrentWindow();
+    if (manual) {
+      el.style.maxHeight = "none";
+      const h = wanted.current!;
+      if (Math.abs(window.innerHeight - h) > 2) resize(h); // coming back from collapsed or an approval
+      return;
+    }
+    el.style.maxHeight = `${window.screen.availHeight - 40}px`;
     let last = 0;
     const ro = new ResizeObserver(() => {
       const h = Math.ceil(el.getBoundingClientRect().height) + 16; // room for the shadow
       if (h !== last) {
         last = h;
-        win.setSize(new LogicalSize(WIDTH, h)).catch(() => {});
+        resize(h);
       }
     });
     ro.observe(el);
     return () => ro.disconnect();
+  }, [manual]);
+  useEffect(() => {
+    const onResize = () => {
+      const h = window.innerHeight;
+      // Events right after our own resize, or at the height we asked for, aren't the user's.
+      if (compact || pending > 0 || Date.now() - ours.current.at < 600 || Math.abs(h - ours.current.height) <= 2) return;
+      setHeight(h);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [compact, pending]);
+
+  // Older versions left a saved 340px window behind: widen it once, then the user's width wins.
+  useEffect(() => {
+    if (load(WIDENED_KEY, false)) return;
+    store(WIDENED_KEY, true);
+    ours.current = { at: Date.now(), height: window.innerHeight };
+    getCurrentWindow().setSize(new LogicalSize(DEFAULT_WIDTH, window.innerHeight)).catch(() => {});
   }, []);
+
+  const body = useRef<HTMLDivElement>(null);
+  const content = useRef(0);
+  useLayoutEffect(() => {
+    const b = body.current;
+    if (!b) return;
+    const total = [...b.children].reduce((sum, c) => sum + (c as HTMLElement).offsetHeight, 0);
+    const grew = total > content.current && content.current > 0;
+    content.current = total;
+    const over = b.scrollHeight - b.clientHeight;
+    if (!manual || !grew || over <= 0) return; // only on new content, so dragging it shorter sticks
+    const h = Math.min(window.innerHeight + over, window.screen.availHeight - 40);
+    setHeight(h);
+    resize(h);
+  });
 
   const toggleCompact = () => {
     setCompact(!compact);
     store(COMPACT_KEY, !compact);
+  };
+  const toggleGraph = () => {
+    setGraph(!graph);
+    store(GRAPH_KEY, !graph);
+    if (compact) toggleCompact();
   };
   const toggleGroup = (p: Provider) => {
     const next = folded.includes(p) ? folded.filter((x) => x !== p) : [...folded, p];
@@ -110,9 +177,16 @@ export default function Widget() {
   const unchecked = new Set(data?.unchecked ?? []);
   const quiet = !!data && needs + data.working + data.agents_running + unchecked.size === 0;
   const groups = data ? groupByAgent(data) : [];
+  // Same title in the same project: show the start time so they can be told apart.
+  const seen = new Set<string>();
+  const twins = new Set<string>();
+  for (const s of data?.sessions ?? []) {
+    const key = `${s.project}\n${s.title}`;
+    (seen.has(key) ? twins : seen).add(key);
+  }
 
   return (
-    <div className="widget" ref={ref}>
+    <div className={`widget ${manual ? "widget-manual" : ""}`} ref={ref}>
       <header className="w-head" data-tauri-drag-region>
         <span className="w-logo" data-tauri-drag-region><Logo size={20} /></span>
         <span className="w-summary" data-tauri-drag-region aria-live="polite">
@@ -129,6 +203,9 @@ export default function Widget() {
             </>
           )}
         </span>
+        <button className="w-btn" aria-label={graph ? "Show the list" : "Show the graph"} title={graph ? "Show the list" : "Show the graph"} onClick={toggleGraph}>
+          {graph ? <ListIcon size={14} /> : <GraphIcon size={14} />}
+        </button>
         <button className="w-btn" aria-label={compact ? "Show sessions" : "Hide sessions"} title={compact ? "Show sessions" : "Hide sessions"} onClick={toggleCompact}>
           <ChevronIcon up={!compact} />
         </button>
@@ -143,14 +220,23 @@ export default function Widget() {
       {/* Approvals are urgent: shown even when collapsed. */}
       {data?.approvals.map((a) => <ApprovalCard key={a.request_id} a={a} compact />)}
 
-      {!compact && data && (
-        <div className="w-body">
+      {!compact && data && graph && (
+        <div className="w-graph">
+          {failed && <p className="w-err" role="alert">{failed.error}</p>}
+          <Graph sessions={groups.flatMap((g) => g.sessions)} onSession={reveal} />
+        </div>
+      )}
+
+      {!compact && data && !graph && (
+        <div className="w-body" ref={body}>
           {groups.length === 0 ? (
             <p className="w-empty">No active sessions in the last 8 hours.</p>
           ) : (
             groups.map((g) => {
               const open = !folded.includes(g.provider);
-              const more = g.sessions.length - ROWS_PER_GROUP;
+              const busy = g.sessions.filter((s) => s.state !== "done").length; // sorted first
+              const shown = g.sessions.slice(0, Math.max(ROWS_PER_GROUP, busy));
+              const more = g.sessions.length - shown.length;
               return (
                 <section key={g.provider} className={`w-group w-group-${g.provider}`} aria-label={g.label}>
                   <button className={`w-ghead ${open ? "" : "w-ghead-folded"}`} aria-expanded={open} onClick={() => toggleGroup(g.provider)}>
@@ -164,7 +250,7 @@ export default function Widget() {
                     <>
                       {g.limits.length > 0 && <LimitBars limits={g.limits} now={now} bare />}
                       <ul className="w-list">
-                        {g.sessions.slice(0, ROWS_PER_GROUP).map((s) => (
+                        {shown.map((s) => (
                           <li key={s.id}>
                             <button className={`w-row w-row-${s.state}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
                               <StatusDot state={s.state} />
@@ -174,7 +260,13 @@ export default function Widget() {
                                   {unchecked.has(s.id) && <span className="w-new" title="Finished, not checked yet">new</span>}
                                   <span className="w-cost">{s.provider === "copilot" ? `${s.requests} req` : money(s.cost)}</span>
                                 </span>
-                                <span className="w-sub">{s.project || "unknown project"} · <span className={`w-when w-when-${s.state}`}>{when(s, now)}</span></span>
+                                <span className="w-tags">
+                                  <span className="w-tag w-project">{s.project || "unknown project"}</span>
+                                  {s.model && <span className="w-tag w-model" title="Model">{s.model.replace(/^claude-/, "")}</span>}
+                                  <span className="w-tag w-where">{where(s)}</span>
+                                  {twins.has(`${s.project}\n${s.title}`) && <span className="w-tag w-where">started {CLOCK.format(new Date(s.started))}</span>}
+                                  <span className={`w-tag w-state w-state-${s.state}`}>{when(s, now)}</span>
+                                </span>
                                 {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
                               </span>
                             </button>
@@ -198,6 +290,11 @@ export default function Widget() {
         <span className="w-muted" data-tauri-drag-region>
           today{data && data.burn_rate_per_hour > 0 ? ` · ${money(data.burn_rate_per_hour)}/h` : ""}
         </span>
+        {manual && (
+          <button className="w-btn w-fit" title="Fit height to content again" onClick={() => setHeight(null)}>
+            Auto height
+          </button>
+        )}
         {data && (
           <button
             className={`w-btn w-bell ${data.sound_enabled ? "" : "w-bell-off"}`}

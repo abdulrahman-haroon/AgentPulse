@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Dashboard } from "../api";
 import { money } from "../format";
 import { SessionCard } from "../components/SessionCard";
@@ -20,6 +21,10 @@ export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing
   const delta = data.today_cost - data.yesterday_cost_by_now;
   const replies = new Map(data.replies.map((r) => [r.session_id, r]));
   const needs = Math.max(data.needs_you, data.approvals.length);
+  // The inbox: sessions where it's your turn (a question, or a finished reply).
+  const [waitingOnly, setWaitingOnly] = useState(false);
+  const waiting = data.sessions.filter((s) => s.state === "needs_you" || s.state === "done");
+  const shown = waitingOnly ? waiting : data.sessions;
   return (
     <>
       {data.approvals.length > 0 && (
@@ -62,15 +67,19 @@ export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing
       <div className="section-head">
         <h2>Sessions</h2>
         <span className="muted">{data.sessions.length} in the last 8 hours</span>
+        <div className="filters section-filters" role="group" aria-label="Show">
+          <button className={`seg ${waitingOnly ? "" : "seg-on"}`} aria-pressed={!waitingOnly} onClick={() => setWaitingOnly(false)}>All</button>
+          <button className={`seg ${waitingOnly ? "seg-on" : ""}`} aria-pressed={waitingOnly} onClick={() => setWaitingOnly(true)}>Waiting for you ({waiting.length})</button>
+        </div>
       </div>
-      {data.sessions.length === 0 ? (
+      {shown.length === 0 ? (
         <div className="empty">
-          <h3>No sessions in the last 8 hours</h3>
-          <p className="muted">Start Claude Code, Codex or Copilot CLI in any project and it shows up here.</p>
+          <h3>{waitingOnly ? "Nothing is waiting for you" : "No sessions in the last 8 hours"}</h3>
+          <p className="muted">{waitingOnly ? "Sessions that ask something or finish a reply show up here." : "Start Claude Code, Codex or Copilot CLI in any project and it shows up here."}</p>
         </div>
       ) : (
         <div className="sessions">
-          {data.sessions.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
+          {shown.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
         </div>
       )}
     </>

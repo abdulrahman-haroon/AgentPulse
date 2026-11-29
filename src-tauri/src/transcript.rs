@@ -1,0 +1,280 @@
+//! The conversation text of a session (what you typed and what the agent answered), read on demand
+//! from the same logs, read-only. Tool calls, tool output, thinking and sub-agent chatter are left
+//! out. Log text is untrusted: parsed as JSON only, shown by the UI as plain text.
+
+use crate::logs::{self, Provider};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+
+const MAX_MESSAGE_CHARS: usize = 20_000;
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Message {
+    /// "you" | "agent"
+    pub role: String,
+    pub text: String,
+    pub at: String,
+}
+
+/// Wrappers Claude Code puts in user lines that the user never typed.
+const INJECTED: &[&str] = &["<ide_", "<command-", "<local-command", "<system-reminder", "<task-notification", "<bash-"];
+
+/// Keeps line breaks, drops other control characters, caps the length.
+fn clean(s: &str) -> String {
+    let s = s.trim();
+    let mut out: String = s.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(MAX_MESSAGE_CHARS).collect();
+    if s.chars().nth(MAX_MESSAGE_CHARS).is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// A message's role and raw text, if this log line is one.
+fn parse(line: &str, provider: Provider) -> Option<(&'static str, String, String)> {
+    let wanted = match provider {
+        // Most of a Claude log is tool results; skip them before parsing.
+        Provider::Claude => (line.contains("\"user\"") || line.contains("\"assistant\"")) && !line.contains("\"type\":\"tool_result\""),
+        Provider::Codex => line.contains("_message\""),
+        Provider::Copilot => line.contains(".message\""),
+    };
+    if !wanted {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    let at = v["timestamp"].as_str().unwrap_or("").to_string();
+    let (role, text) = match provider {
+        Provider::Claude => {
+            let role = match v["type"].as_str()? {
+                "user" => "you",
+                "assistant" => "agent",
+                _ => return None,
+            };
+            if ["isMeta", "isSidechain", "isCompactSummary"].iter().any(|k| v[k].as_bool() == Some(true)) {
+                return None;
+            }
+            let typed = |t: &str| role == "agent" || !INJECTED.iter().any(|p| t.trim_start().starts_with(p));
+            let content = &v["message"]["content"];
+            let text = match content.as_str() {
+                Some(t) => Some(t.to_string()).filter(|t| typed(t)).unwrap_or_default(),
+                None => content
+                    .as_array()?
+                    .iter()
+                    .filter(|b| b["type"] == "text")
+                    .filter_map(|b| b["text"].as_str())
+                    .filter(|t| typed(t))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            };
+            (role, text)
+        }
+        Provider::Codex => {
+            if v["type"] != "event_msg" {
+                return None;
+            }
+            let role = match v["payload"]["type"].as_str()? {
+                "user_message" => "you",
+                "agent_message" => "agent",
+                _ => return None,
+            };
+            (role, v["payload"]["message"].as_str()?.to_string())
+        }
+        Provider::Copilot => {
+            let role = match v["type"].as_str()? {
+                "user.message" => "you",
+                "assistant.message" => "agent",
+                _ => return None,
+            };
+            let d = &v["data"];
+            // Sub-agent replies, and messages Copilot inserted itself.
+            if d["parentToolCallId"].is_string() || d["source"].as_str().is_some_and(|s| s != "user") {
+                return None;
+            }
+            (role, d["content"].as_str()?.to_string())
+        }
+    };
+    let text = clean(&text);
+    (!text.is_empty()).then_some((role, text, at))
+}
+
+/// All messages of one session, oldest first. Unreadable files and bad lines are skipped.
+pub fn read(files: &[(PathBuf, Provider)]) -> Vec<Message> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (path, provider) in files {
+        let Ok(file) = File::open(path) else { continue };
+        // Bytes, not lines(): one bad UTF-8 line must not end the read.
+        for raw in BufReader::new(file).split(b'\n').map_while(Result::ok) {
+            let Ok(line) = std::str::from_utf8(&raw) else { continue };
+            if let Some((role, text, at)) = parse(line.trim_end(), *provider) {
+                let m = Message { role: role.into(), text, at };
+                // Resumed sessions repeat earlier lines in a second file.
+                if seen.insert(m.clone()) {
+                    out.push(m);
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.at.cmp(&b.at)); // RFC 3339 in one format per agent; stable for ties
+    out
+}
+
+pub fn words(query: &str) -> Vec<String> {
+    query.split_whitespace().map(lower).collect()
+}
+
+/// One lowercase char per char, so positions in the lowered text match the original.
+fn lower(s: &str) -> String {
+    s.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
+}
+
+/// If every word occurs somewhere in the conversation: a short excerpt around the first word.
+pub fn snippet(messages: &[Message], words: &[String]) -> Option<String> {
+    let first = words.first()?;
+    let lowered: Vec<String> = messages.iter().map(|m| lower(&m.text)).collect();
+    if !words.iter().all(|w| lowered.iter().any(|t| t.contains(w.as_str()))) {
+        return None;
+    }
+    let (m, text) = messages.iter().zip(&lowered).find(|(_, t)| t.contains(first.as_str()))?;
+    let at = text[..text.find(first.as_str())?].chars().count();
+    let from = at.saturating_sub(60);
+    let excerpt: String = m.text.chars().skip(from).take(180).collect();
+    let who = if m.role == "you" { "You" } else { "Agent" };
+    let lead = if from > 0 { "…" } else { "" };
+    Some(format!("{who}: {lead}{}", logs::one_line(&excerpt, 180)))
+}
+
+fn quote(s: &str, max: usize) -> String {
+    let mut cut: String = s.chars().take(max).collect();
+    if s.chars().nth(max).is_some() {
+        cut.push('…');
+    }
+    cut.lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n")
+}
+
+/// A Markdown brief to paste into another agent. Built from the conversation as it is (no AI call),
+/// so it stays on this computer until the user copies it somewhere.
+pub fn handoff(title: &str, project: &str, agent: &str, note: &str, messages: &[Message]) -> String {
+    let asks: Vec<&Message> = messages.iter().filter(|m| m.role == "you").collect();
+    let mut out = format!("# Handoff: {title}\n\nProject: {project}\nPrevious agent: {agent}\n");
+    if let Some(first) = asks.first() {
+        out += &format!("\n## Original request\n\n{}\n", quote(&first.text, 2000));
+    }
+    let recent = &asks[asks.len().saturating_sub(5).max(1.min(asks.len()))..];
+    if !recent.is_empty() {
+        out += "\n## Latest requests\n";
+        for m in recent {
+            out += &format!("\n{}\n", quote(&m.text, 600));
+        }
+    }
+    if let Some(reply) = messages.iter().rev().find(|m| m.role == "agent") {
+        out += &format!("\n## Where the previous agent left off\n\n{}\n", quote(&reply.text, 4000));
+    }
+    if !note.trim().is_empty() {
+        out += &format!("\n## My notes\n\n{}\n", note.trim());
+    }
+    out += "\nCheck the current state of the files before continuing.\n";
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Synthetic lines in each agent's shape.
+    fn got(provider: Provider, line: &str) -> Option<(&'static str, String)> {
+        parse(line, provider).map(|(r, t, _)| (r, t))
+    }
+
+    #[test]
+    fn claude_keeps_typed_text_and_replies_only() {
+        let c = Provider::Claude;
+        assert_eq!(got(c, r#"{"type":"user","message":{"content":"fix\nit"}}"#), Some(("you", "fix\nit".into())));
+        assert_eq!(
+            got(c, r#"{"type":"user","message":{"content":[{"type":"text","text":"<ide_opened_file>x</ide_opened_file>"},{"type":"image"},{"type":"text","text":"<b> is broken"}]}}"#),
+            Some(("you", "<b> is broken".into()))
+        );
+        assert_eq!(got(c, r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}"#), Some(("agent", "Done.".into())));
+        for skipped in [
+            r#"{"type":"user","isMeta":true,"message":{"content":"meta"}}"#,
+            r#"{"type":"user","isSidechain":true,"message":{"content":"sub-agent"}}"#,
+            r#"{"type":"user","message":{"content":"<command-name>/clear</command-name>"}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"secret file"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hm"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}"#,
+            "not json \"user\"",
+        ] {
+            assert_eq!(got(c, skipped), None, "{skipped}");
+        }
+    }
+
+    #[test]
+    fn codex_and_copilot_messages() {
+        assert_eq!(got(Provider::Codex, r#"{"type":"event_msg","payload":{"type":"user_message","message":"hi"}}"#), Some(("you", "hi".into())));
+        assert_eq!(got(Provider::Codex, r#"{"type":"event_msg","payload":{"type":"agent_message","message":"hello"}}"#), Some(("agent", "hello".into())));
+        assert_eq!(got(Provider::Copilot, r#"{"type":"user.message","data":{"content":"add it","transformedContent":"x"}}"#), Some(("you", "add it".into())));
+        assert_eq!(got(Provider::Copilot, r#"{"type":"assistant.message","data":{"content":"ok"}}"#), Some(("agent", "ok".into())));
+        assert_eq!(got(Provider::Copilot, r#"{"type":"assistant.message","data":{"content":""}}"#), None);
+        assert_eq!(got(Provider::Copilot, r#"{"type":"assistant.message","data":{"content":"sub","parentToolCallId":"t"}}"#), None);
+    }
+
+    fn msg(role: &str, text: &str) -> Message {
+        Message { role: role.into(), text: text.into(), at: String::new() }
+    }
+
+    #[test]
+    fn search_needs_every_word_and_excerpts_the_first() {
+        let m = [msg("you", "The Login page is slow"), msg("agent", &format!("{} cache added", "é".repeat(100)))];
+        assert_eq!(snippet(&m, &words("login CACHE")).as_deref(), Some("You: The Login page is slow"));
+        assert!(snippet(&m, &words("cache")).unwrap().starts_with("Agent: …é"));
+        assert_eq!(snippet(&m, &words("login missing")), None);
+        assert_eq!(snippet(&m, &words("  ")), None);
+    }
+
+    #[test]
+    fn handoff_has_goal_recent_asks_last_reply_and_note() {
+        let m = [msg("you", "build search"), msg("agent", "first"), msg("you", "make it faster"), msg("agent", "added an index")];
+        let h = handoff("Search", "shop", "Claude Code", "check mobile", &m);
+        for part in ["# Handoff: Search", "## Original request\n\n> build search", "> make it faster", "> added an index", "## My notes\n\ncheck mobile"] {
+            assert!(h.contains(part), "{part}\n{h}");
+        }
+        assert_eq!(h.matches("> build search").count(), 1); // the goal isn't repeated as a latest request
+        assert!(!handoff("t", "p", "a", "", &[]).contains("##"));
+    }
+
+    #[test]
+    #[ignore = "reads this machine's real logs; prints counts only"]
+    fn real_transcripts() {
+        let home = std::path::PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap());
+        let mut cache = crate::logs::LogCache::default();
+        let since = std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 86_400);
+        cache.refresh(&crate::logs::roots(&home), since);
+        let started = std::time::Instant::now();
+        let mut count: std::collections::HashMap<&str, [usize; 4]> = Default::default();
+        for files in cache.session_files().values() {
+            let m = read(files);
+            let c = count.entry(files[0].1.label()).or_default();
+            c[0] += 1;
+            c[1] += usize::from(!m.is_empty());
+            c[2] += m.iter().filter(|m| m.role == "you").count();
+            c[3] += m.iter().filter(|m| m.role == "agent").count();
+        }
+        println!("[sessions, with text, your messages, agent messages] {count:?} read in {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn read_dedupes_repeated_lines_across_files() {
+        let dir = std::env::temp_dir().join(format!("agentpulse-transcript-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |t: &str, ts: &str| format!(r#"{{"type":"user","timestamp":"{ts}","message":{{"content":"{t}"}}}}"#);
+        let (a, b) = (dir.join("a.jsonl"), dir.join("b.jsonl"));
+        std::fs::write(&a, format!("{}\n", line("one", "2026-06-15T10:00:00Z"))).unwrap();
+        std::fs::write(&b, format!("{}\n{}\n", line("one", "2026-06-15T10:00:00Z"), line("two", "2026-06-15T11:00:00Z"))).unwrap();
+        let all = read(&[(b, Provider::Claude), (a, Provider::Claude)]);
+        assert_eq!(all.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

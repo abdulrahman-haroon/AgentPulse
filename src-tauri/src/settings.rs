@@ -97,7 +97,15 @@ impl LimitSettings {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
+pub struct HistorySettings {
+    /// Off by default: it keeps a second copy of conversation text, in AgentPulse's own folder.
+    pub keep: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct Settings {
+    pub history: HistorySettings,
     pub push: PushSettings,
     pub approvals: ApprovalSettings,
     pub sound: SoundSettings,

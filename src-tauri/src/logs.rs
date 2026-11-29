@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// Which coding agent wrote a log.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     #[default]
@@ -432,6 +432,17 @@ impl LogCache {
             // Prefer the copy with the latest activity; a prompt-only copy never wins over a real one.
             if m.last_ts > slot.last_ts {
                 *slot = m;
+            }
+        }
+        out
+    }
+
+    /// The log files that hold each session's conversation (sub-agent transcripts left out).
+    pub fn session_files(&self) -> HashMap<String, Vec<(PathBuf, Provider)>> {
+        let mut out: HashMap<String, Vec<(PathBuf, Provider)>> = HashMap::new();
+        for (path, f) in self.files.iter().filter(|(p, _)| claude_subagent(p).is_none()) {
+            for (id, m) in &f.data.meta {
+                out.entry(id.clone()).or_default().push((path.clone(), m.provider));
             }
         }
         out

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
 import { money, since } from "./format";
-import { ChartIcon, ListIcon, PinIcon, PulseIcon, SlidersIcon, SparkIcon } from "./components/Icons";
+import { ChartIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, SlidersIcon, SparkIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
+import { ProjectsView } from "./views/ProjectsView";
+import { GraphView } from "./views/GraphView";
 import { LiveView } from "./views/LiveView";
 import { InsightsView } from "./views/InsightsView";
 import { HistoryView } from "./views/HistoryView";
@@ -11,7 +13,9 @@ import { SetupView } from "./views/SetupView";
 
 const PAGES = [
   { id: "live", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
-  { id: "sessions", label: "Sessions", icon: <ListIcon />, subtitle: "Find any conversation from the last 30 days" },
+  { id: "sessions", label: "Sessions", icon: <ListIcon />, subtitle: "Find, organize and hand off your conversations" },
+  { id: "projects", label: "Projects", icon: <FolderIcon />, subtitle: "Every agent's work, grouped by project" },
+  { id: "graph", label: "Graph", icon: <GraphIcon />, subtitle: "Projects, sessions and sub-agents, connected" },
   { id: "insights", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
   { id: "history", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
   { id: "setup", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts, startup and updates" },
@@ -21,6 +25,10 @@ type PageId = (typeof PAGES)[number]["id"];
 export default function Dashboard() {
   const [page, setPage] = useState<PageId>("live");
   const [fast, setFast] = useState(false);
+  // The project picked on the Projects page, preselected on Sessions.
+  const [project, setProject] = useState("");
+  // A session picked on the Graph page, prefilled in the Sessions search.
+  const [query, setQuery] = useState("");
   const { data, error, updatedAt } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
   useEffect(() => setFast(!!data && (data.approvals.length > 0 || data.replies.some((r) => r.status === "running"))), [data]);
@@ -57,7 +65,11 @@ export default function Dashboard() {
             key={p.id}
             className={`nav ${page === p.id ? "nav-on" : ""}`}
             aria-current={page === p.id ? "page" : undefined}
-            onClick={() => setPage(p.id)}
+            onClick={() => {
+              setProject("");
+              setQuery("");
+              setPage(p.id);
+            }}
           >
             {p.icon}
             <span className="nav-label">{p.label}</span>
@@ -97,7 +109,27 @@ export default function Dashboard() {
         {page === "setup" ? (
           <SetupView status={hooks} setStatus={setHooks} recheck={recheck} update={update} sources={data?.sources ?? []} />
         ) : page === "sessions" ? (
-          <SessionsView />
+          <SessionsView initialProject={project} initialQuery={query} />
+        ) : page === "graph" ? (
+          <GraphView
+            data={data}
+            onProject={(name) => {
+              setProject(name);
+              setPage("sessions");
+            }}
+            onSession={(name, title) => {
+              setProject(name);
+              setQuery(title);
+              setPage("sessions");
+            }}
+          />
+        ) : page === "projects" ? (
+          <ProjectsView
+            onOpen={(name) => {
+              setProject(name);
+              setPage("sessions");
+            }}
+          />
         ) : !data ? (
           <div className="loading">
             <span className="loading-bar" />

@@ -103,8 +103,19 @@ export type SessionRow = {
   entrypoint: string;
   last_prompt: string;
   provider: Provider;
+  /** Only the saved copy is left, so it can't be opened. */
+  saved: boolean;
+  marks: Marks;
 };
+// Mirrors library::Marks.
+export type Marks = { name: string; note: string; tags: string[]; pinned: boolean; archived: boolean };
+export type Message = { role: "you" | "agent"; text: string; at: string };
 export const sessionHistory = () => invoke<SessionRow[]>("session_history");
+export const readSession = (id: string) => invoke<{ messages: Message[]; hidden: number }>("read_session", { id });
+export const searchConversations = (query: string) => invoke<{ id: string; snippet: string }[]>("search_conversations", { query });
+export const handoff = (id: string) => invoke<string>("handoff", { id });
+export const setMarks = (id: string, marks: Marks) => invoke<Marks>("set_marks", { id, marks });
+export const deleteSavedCopies = () => invoke<number>("delete_saved_copies");
 
 export type HookStatus = {
   installed: string[];
@@ -193,7 +204,8 @@ export type ApprovalSettings = { enabled: boolean; wait_seconds: number };
 export type SoundSettings = { enabled: boolean; on_done: boolean; on_needs_you: boolean };
 export type CopilotPlan = "" | "pro" | "pro_plus" | "max" | "custom";
 export type LimitSettings = { copilot_plan: CopilotPlan; copilot_custom_credits: number };
-export type Settings = { push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings };
+export type HistorySettings = { keep: boolean };
+export type Settings = { push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings; history: HistorySettings };
 export const decidePermission = (requestId: string, allow: boolean, reason: string) =>
   invoke("decide_permission", { requestId, allow, reason });
 export const getSettings = () => invoke<Settings>("get_settings");

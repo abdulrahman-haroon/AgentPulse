@@ -10,6 +10,7 @@ import { ApprovalsSettingsCard } from "../components/ApprovalsSettingsCard";
 import { SoundCard } from "../components/SoundCard";
 import { PlanLimitsCard } from "../components/PlanLimitsCard";
 import { ProviderTag } from "../components/Agents";
+import { HistoryCard } from "../components/HistoryCard";
 
 const HOW: Record<string, string> = {
   claude: "Hooks + session logs: exact live states, approvals, cost, sub-agents. Status line: your real plan usage (5-hour and weekly limits).",
@@ -162,6 +163,7 @@ export function SetupView({ status, setStatus, recheck, update, sources }: Props
       {settings && (
         <>
           <SoundCard sound={settings.sound} save={(sound) => savePart({ sound })} />
+          <HistoryCard history={settings.history} save={(history) => savePart({ history })} />
           <PlanLimitsCard limits={settings.limits} save={(limits) => savePart({ limits })} statusLineReady={!!status?.installed.includes("StatusLine")} />
           <ApprovalsSettingsCard
             approvals={settings.approvals}
@@ -179,6 +181,7 @@ export function SetupView({ status, setStatus, recheck, update, sources }: Props
         <ul className="plain">
           <li>Everything stays on this computer. No accounts, servers, or telemetry. Network requests happen only for the update check to GitHub (optional) and phone notifications (off unless you turn them on).</li>
           <li>Agent logs (Claude Code, Codex, Copilot) are only read. The only file AgentPulse ever changes outside its own folder is Claude Code's settings.json, when you click Connect or Disconnect.</li>
+          <li>Conversation text is shown only when you read, search or hand off a session. A copy is stored only while Keep history is on.</li>
           <li>No network ports are opened; hooks talk to the app through a local file.</li>
         </ul>
       </section>

@@ -4,7 +4,7 @@ use crate::actions::ReplyView;
 use crate::events::{AlertKind, Live, State};
 use crate::logs::{project_name, PlanLimit, Provider, Request, SessionMeta, SubAgent};
 use jiff::{SignedDuration, Timestamp, ToSpan, ZonedDateTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub const HISTORY_DAYS: i64 = 30;
@@ -272,7 +272,8 @@ fn dedupe<'a>(requests: impl Iterator<Item = &'a Request>) -> Vec<&'a Request> {
 }
 
 /// One row of the session browser.
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(default)]
 pub struct SessionRow {
     pub id: String,
     pub title: String,
@@ -287,6 +288,10 @@ pub struct SessionRow {
     pub entrypoint: String,
     pub last_prompt: String,
     pub provider: Provider,
+    /// Only the saved copy is left: the agent's log is gone or too old, so it can't be opened.
+    pub saved: bool,
+    /// The user's own name, note, tags and flags (filled in by lib.rs).
+    pub marks: crate::library::Marks,
 }
 
 /// Every session with activity in the history window, newest first.
@@ -319,6 +324,7 @@ pub fn history<'a>(
                 entrypoint: m.map(|m| m.entrypoint.clone()).unwrap_or_default(),
                 last_prompt: m.map(|m| m.last_prompt.clone()).unwrap_or_default(),
                 provider: a.provider,
+                ..Default::default()
             }
         })
         .collect();

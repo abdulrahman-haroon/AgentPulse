@@ -3,6 +3,7 @@ mod codex;
 mod copilot;
 mod events;
 mod hooks;
+mod library;
 mod limits;
 mod logs;
 mod pricing;
@@ -10,6 +11,7 @@ mod push;
 mod settings;
 mod sound;
 mod stats;
+mod transcript;
 
 use events::{AlertKind, LiveStore, State};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -45,6 +47,18 @@ struct AppState {
     widget_flag: PathBuf,
     /// Sessions that finished and the user hasn't checked yet: the tray's badge dot.
     unchecked: Mutex<HashSet<String>>,
+    /// The user's names, notes, tags and pins, mirrored in `organize_path`.
+    organize: Mutex<library::Organize>,
+    organize_path: PathBuf,
+    /// Saved conversation copies ("Keep history").
+    saved_dir: PathBuf,
+}
+
+/// The user's own session names win over the agent's titles, everywhere titles are shown.
+fn titles_with_names<'a>(cache: &'a logs::LogCache, marks: &'a library::Organize) -> HashMap<&'a str, &'a str> {
+    let mut titles = cache.titles();
+    titles.extend(marks.iter().filter(|(_, m)| !m.name.is_empty()).map(|(id, m)| (id.as_str(), m.name.as_str())));
+    titles
 }
 
 /// The user looked at this session (opened it from AgentPulse).
@@ -254,7 +268,9 @@ async fn dashboard(app: AppHandle) -> Result<stats::Dashboard, String> {
         refresh(state, &mut cache);
         let live = state.live.lock().map_err(|e| e.to_string())?.clone();
         let now = ZonedDateTime::now();
-        let mut d = stats::build(cache.requests(), &cache.titles(), &cache.meta(), &cache.agents(), &live, &now);
+        let marks = state.organize.lock().map_err(|e| e.to_string())?.clone();
+        let titles = titles_with_names(&cache, &marks);
+        let mut d = stats::build(cache.requests(), &titles, &cache.meta(), &cache.agents(), &live, &now);
         d.limits = cache.limits(now.timestamp());
         if let Ok(snap) = std::fs::read_to_string(&state.claude_limits_path) {
             d.limits.extend(limits::claude(&snap, now.timestamp()));
@@ -267,7 +283,7 @@ async fn dashboard(app: AppHandle) -> Result<stats::Dashboard, String> {
         d.unchecked = state.unchecked.lock().map(|u| u.iter().cloned().collect()).unwrap_or_default();
         d.replies = state.replies.views();
         if let Ok(ap) = state.approvals.lock() {
-            d.approvals = stats::approval_views(&ap, &cache.titles());
+            d.approvals = stats::approval_views(&ap, &titles);
         }
         d.sources = state
             .roots
@@ -282,15 +298,167 @@ async fn dashboard(app: AppHandle) -> Result<stats::Dashboard, String> {
     .await
 }
 
-/// Every session from the last 30 days, for the session browser (fetched on demand, not polled).
+/// Sessions with a log in the history window, with the agents' own titles.
+fn logged_sessions(state: &AppState) -> Result<Vec<stats::SessionRow>, String> {
+    let mut cache = state.cache.lock().map_err(|e| e.to_string())?;
+    refresh(state, &mut cache);
+    Ok(stats::history(cache.requests(), &cache.titles(), &cache.meta(), &ZonedDateTime::now()))
+}
+
+/// Sessions with a log in the history window, plus saved copies of older ones, newest first.
+fn all_sessions(state: &AppState) -> Result<Vec<stats::SessionRow>, String> {
+    let marks = state.organize.lock().map_err(|e| e.to_string())?.clone();
+    let mut rows = logged_sessions(state)?;
+    let live: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
+    for id in library::saved_ids(&state.saved_dir).into_iter().filter(|id| !live.contains(id)) {
+        if let Some(row) = library::load_saved_row(&state.saved_dir, &id) {
+            rows.push(stats::SessionRow { saved: true, ..row });
+        }
+    }
+    for r in &mut rows {
+        r.marks = marks.get(&r.id).cloned().unwrap_or_default();
+        if !r.marks.name.is_empty() {
+            r.title = r.marks.name.clone();
+        }
+    }
+    rows.sort_by(|a, b| b.last_active.cmp(&a.last_active));
+    Ok(rows)
+}
+
+/// Every session, for the session browser and projects (fetched on demand, not polled).
 #[tauri::command]
 async fn session_history(app: AppHandle) -> Result<Vec<stats::SessionRow>, String> {
-    blocking(app, |state| {
-        let mut cache = state.cache.lock().map_err(|e| e.to_string())?;
-        refresh(state, &mut cache);
-        Ok(stats::history(cache.requests(), &cache.titles(), &cache.meta(), &ZonedDateTime::now()))
+    blocking(app, all_sessions).await
+}
+
+/// A session's messages from its logs, or from the saved copy once the logs are gone.
+/// The id only selects among files AgentPulse already knows; it is never a path.
+fn messages_of(state: &AppState, files: Option<&Vec<(PathBuf, Provider)>>, id: &str) -> Vec<transcript::Message> {
+    match files {
+        Some(f) => transcript::read(f),
+        None => library::load_saved(&state.saved_dir, id).map(|c| c.messages).unwrap_or_default(),
+    }
+}
+
+/// Log files per session. The cache lock is released before any file is read.
+fn session_files(state: &AppState) -> Result<HashMap<String, Vec<(PathBuf, Provider)>>, String> {
+    Ok(state.cache.lock().map_err(|e| e.to_string())?.session_files())
+}
+
+#[derive(serde::Serialize)]
+struct Transcript {
+    messages: Vec<transcript::Message>,
+    /// Older messages left out to keep the page responsive.
+    hidden: usize,
+}
+
+const MAX_SHOWN_MESSAGES: usize = 400;
+
+#[tauri::command]
+async fn read_session(app: AppHandle, id: String) -> Result<Transcript, String> {
+    blocking(app, move |state| {
+        let mut messages = messages_of(state, session_files(state)?.get(&id), &id);
+        let hidden = messages.len().saturating_sub(MAX_SHOWN_MESSAGES);
+        messages.drain(..hidden);
+        Ok(Transcript { messages, hidden })
     })
     .await
+}
+
+#[derive(serde::Serialize)]
+struct Hit {
+    id: String,
+    snippet: String,
+}
+
+/// Searches what was said, not just titles. Reads the logs on demand; nothing is indexed.
+/// shortcut: every search rereads every log; build an index if it gets slow.
+#[tauri::command]
+async fn search_conversations(app: AppHandle, query: String) -> Result<Vec<Hit>, String> {
+    blocking(app, move |state| {
+        let words = transcript::words(&query);
+        let files = session_files(state)?;
+        let ids: HashSet<String> = files.keys().cloned().chain(library::saved_ids(&state.saved_dir)).collect();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| transcript::snippet(&messages_of(state, files.get(&id), &id), &words).map(|snippet| Hit { id, snippet }))
+            .collect())
+    })
+    .await
+}
+
+/// Markdown brief of a session, for the user to review and paste into another agent.
+#[tauri::command]
+async fn handoff(app: AppHandle, id: String) -> Result<String, String> {
+    blocking(app, move |state| {
+        let row = all_sessions(state)?.into_iter().find(|r| r.id == id).ok_or("Unknown session.")?;
+        let messages = messages_of(state, session_files(state)?.get(&id), &id);
+        if messages.is_empty() {
+            return Err("No conversation text found for this session.".into());
+        }
+        Ok(transcript::handoff(&row.title, &row.project, row.provider.label(), &row.marks.note, &messages))
+    })
+    .await
+}
+
+/// The user's name, note, tags, pin and archive flag for a session.
+#[tauri::command]
+async fn set_marks(app: AppHandle, id: String, marks: library::Marks) -> Result<library::Marks, String> {
+    blocking(app, move |state| {
+        let mut all = state.organize.lock().map_err(|e| e.to_string())?;
+        library::set(&mut all, &state.organize_path, &id, marks)
+    })
+    .await
+}
+
+/// Deletes the saved conversation copies. Only with "Keep history" off, or they'd come right back.
+#[tauri::command]
+async fn delete_saved_copies(app: AppHandle) -> Result<usize, String> {
+    blocking(app, |state| {
+        if keeping_history(state) {
+            return Err("Turn off Keep history first.".into());
+        }
+        library::delete_saved(&state.saved_dir)
+    })
+    .await
+}
+
+fn keeping_history(state: &AppState) -> bool {
+    state.settings.lock().is_ok_and(|s| s.history.keep)
+}
+
+/// While "Keep history" is on, copies every session that changed since its last copy.
+fn spawn_keeper(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut copied: HashMap<String, String> = HashMap::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(30));
+            let state = app.state::<AppState>();
+            if !keeping_history(&state) {
+                copied.clear();
+                continue;
+            }
+            let (Ok(rows), Ok(files)) = (logged_sessions(&state), session_files(&state)) else { continue };
+            for row in rows {
+                if copied.get(&row.id) == Some(&row.last_active) {
+                    continue;
+                }
+                let Some(f) = files.get(&row.id) else { continue };
+                let (id, last_active) = (row.id.clone(), row.last_active.clone());
+                let copy = library::Saved { messages: transcript::read(f), row };
+                // Checked right before writing, so turning it off stops the copying at once.
+                if !keeping_history(&state) {
+                    break;
+                }
+                match library::save_copy(&state.saved_dir, &copy) {
+                    Ok(()) => {
+                        copied.insert(id, last_active);
+                    }
+                    Err(e) => eprintln!("[agentpulse] couldn't keep a copy: {e}"),
+                }
+            }
+        }
+    });
 }
 
 fn refresh(state: &AppState, cache: &mut logs::LogCache) {
@@ -688,6 +856,11 @@ pub fn run() {
             mark_all_checked,
             decide_permission,
             session_history,
+            read_session,
+            search_conversations,
+            handoff,
+            set_marks,
+            delete_saved_copies,
             toggle_widget,
             open_dashboard,
             open_session,
@@ -733,6 +906,9 @@ pub fn run() {
                 decisions_dir: data.join("decisions"),
                 widget_flag: widget_flag.clone(),
                 unchecked: Mutex::new(HashSet::new()),
+                organize: Mutex::new(library::load(&data.join("organize.json"))),
+                organize_path: data.join("organize.json"),
+                saved_dir: data.join("saved"),
             });
             if !std::env::args().any(|a| a == MINIMIZED_FLAG) {
                 show_main(app.handle());
@@ -782,6 +958,7 @@ pub fn run() {
             let events_file = data.join("events.jsonl");
             events::spawn_watcher(app.handle().clone(), events_file, live, approvals, on_alert);
             spawn_monitor(app.handle().clone());
+            spawn_keeper(app.handle().clone());
             Ok(())
         })
         // Closing a window hides it; "Quit" in the tray menu exits.

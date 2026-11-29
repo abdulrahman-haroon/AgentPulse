@@ -12,7 +12,17 @@ Running Claude Code in three terminals, Codex in a fourth, and a pile of sub-age
 |---|---|---|---|
 | ![Searchable list of past sessions from every agent](docs/screenshots/sessions.png) | ![Today's cost by model and by agent](docs/screenshots/insights.png) | ![30-day cost chart and top projects](docs/screenshots/history.png) | ![Always-on-top widget with an approval and running sub-agents](docs/screenshots/widget.png) |
 
-<sub>Screenshots use generated demo data (`scripts/demo-logs.mjs`), not real sessions.</sub>
+### Graph view
+
+Every project, its sessions and their sub-agents as one connected map, in the app and in the floating widget. Dots are coloured by agent, with a ring when a session is working or needs you. Drag, zoom, hover to highlight, click to open.
+
+![Graph view: projects as hubs, with their sessions and sub-agents around them](docs/screenshots/graph.png)
+
+In the floating widget, where it shows the current sessions:
+
+![Floating widget showing the graph of current sessions](docs/screenshots/widget-graph.png)
+
+<sub>Screenshots use generated demo data, not real sessions.</sub>
 
 ---
 
@@ -26,11 +36,18 @@ Running Claude Code in three terminals, Codex in a fourth, and a pile of sub-age
 | **Open** | Jump straight to a session: VS Code sessions focus their VS Code window; finished terminal sessions reopen in a new terminal with `claude --resume`. |
 | **Approve in AgentPulse** | Optional. When Claude Code asks permission to run a command or edit a file, the request appears at the top of the Live board with the **full command**, a countdown, and **Allow once** / **Deny** (with a reason Claude sees). No answer in time, or AgentPulse not running, and Claude Code shows its normal prompt. Nothing is ever auto-approved. |
 | **Quick reply** | Type a follow-up on any finished session and send it without leaving AgentPulse. It runs in the background on the session's own model, streams the answer into the card, and you choose the permissions: *Ask first*, *Allow edits*, or *Plan only*. |
-| **Sessions** | Every session from the last 30 days, from every agent, in one searchable list: search titles, projects and **what you last asked**, filter by project or agent, sort by recent or most expensive, then open or resume Claude Code sessions. |
+| **Sessions** | Every session from the last 30 days, from every agent, in one list: search titles, projects, tags, notes and what you last asked, filter by project, agent or tag, sort by recent or most expensive, then open or resume it. |
+| **Organize** | Pin, rename, tag, annotate and archive any session. Your names also show on the Live board. Stored in AgentPulse's own folder; the agents' files aren't touched. |
+| **Read and search chats** | Read a session's conversation, or search inside all of them. |
+| **Handoff** | A Markdown brief of a session (what you asked, where the agent left off, your notes) to check and paste into another agent. |
+| **Keep history** | Off by default. Saves a copy of each conversation so it stays readable after the agent deletes its log. |
+| **Graph** | An Obsidian-style map of projects, their sessions and sub-agents. Drag, zoom, hover to highlight, click to open. In the app and in the floating widget. |
+| **Projects** | One card per project with every agent that worked on it, session count, cost and last activity. |
+| **Waiting for you** | A filter on Live showing only the sessions where it's your turn. |
 | **Insights** | Today's cost vs. yesterday at the same time, burn rate ($/hour right now), money saved by prompt caching, most expensive session, average per session and per request, cost by model and by agent. |
 | **History** | 7 or 30-day cost chart, top projects, and a weekday × hour heatmap of when you actually work with your agents. |
 | **Settings** | Which agents were found on this computer, one-click **Connect hooks** for Claude Code (backs up your settings first, touches only AgentPulse's own entries), **Alert sound**, approvals, phone notifications, **Start with Windows**, and **Updates**. |
-| **Floating widget** | An always-on-top companion for a second monitor: sessions **grouped by agent** (collapsible, with each agent's state counts and spend today), running sub-agents, **Allow once / Deny** for approvals right in the widget, Codex plan usage inside its group, today's cost, a green "new" marker on finished sessions you haven't checked yet, and a bell to mute alert sounds. Click a session to jump to its project in VS Code (Visual Studio sessions bring their open Visual Studio window forward). **Ctrl+Shift+Alt+P** shows or hides it from anywhere while AgentPulse runs. It sizes itself to its content, collapses to a single strip, and remembers where you put it. |
+| **Floating widget** | An always-on-top companion for a second monitor: sessions **grouped by agent** (collapsible, with each agent's state counts and spend today), running sub-agents, **Allow once / Deny** for approvals right in the widget, Codex plan usage inside its group, today's cost, a green "new" marker on finished sessions you haven't checked yet, and a bell to mute alert sounds. Click a session to jump to its project in VS Code (Visual Studio sessions bring their open Visual Studio window forward). **Ctrl+Shift+Alt+P** shows or hides it from anywhere while AgentPulse runs. Each row shows the model. Drag its edges to make it wider or taller (**Auto height** goes back to fitting the content), collapse it to a single strip, and remembers where you put it. |
 | **Tray icon** | The AgentPulse mark, colored by status: grey = quiet, blue = something's working (including sub-agents), amber = a session needs you. A **green dot** means a task finished that you haven't checked yet; while the dashboard is open, its **taskbar button** shows a green badge with the count. Both clear when you open the dashboard, open that session, or pick it back up. The tooltip says what. |
 | **Notifications + sound** | Native popups and a quiet chime when a task finishes or needs you: two soft notes, falling for *done* and rising for *needs you*, so you can tell them apart without looking. Works for Codex and Copilot too (from their logs). Each sound can be turned off. |
 | **Phone notifications** | Optional push to your phone through [ntfy](https://ntfy.sh) (free, open source), so you can walk away while Claude works. Off by default, private random topic, self-hosted servers supported. Messages only say which app finished or needs you, unless you opt in to details: project, session, what you asked or the agent's question, how long it worked, cost and model. |
@@ -110,7 +127,7 @@ docs/screenshots/         README images (demo data only)
 src/
   Dashboard.tsx           sidebar shell and page switching
   Widget.tsx              floating widget window
-  views/                  Live, Sessions, Insights, History, Settings pages
+  views/                  Live, Sessions, Projects, Insights, History, Settings pages
   components/             charts (SVG), status badges, sub-agents, logo, icons
   api.ts, format.ts       typed bridge to Rust, number/time formatting
 src-tauri/src/
@@ -119,6 +136,8 @@ src-tauri/src/
   codex.rs, copilot.rs    log parsers for Codex and Copilot CLI
   sound.rs                synthesized alert chimes
   stats.rs                turns requests + live state into the dashboard
+  transcript.rs           conversation text on demand: reader, search, handoff brief
+  library.rs              your names, tags and notes; saved conversation copies
   events.rs               tails the events file, session state, notifications
   actions.rs              Open / Quick reply: the only code that starts processes
   hooks.rs                connect/disconnect hooks + status-line wrapper in settings.json (pure merge + safe write)
@@ -137,6 +156,7 @@ src-tauri/capabilities/   exactly which commands each window may call
 - **Signed updates.** Every update is signed; the app verifies the signature against the public key built into it before installing anything.
 - **Read-only** access to agent logs (Claude Code, Codex, Copilot). The only file AgentPulse writes outside its own folder is `~/.claude/settings.json`, and only when you click Connect or Disconnect (backed up first, written atomically, other keys kept in order).
 - **Status-line wrapper.** Connect points Claude Code's status line at AgentPulse's script. It copies only the plan-limit numbers from Claude Code's input into AgentPulse's folder, then runs *your* status-line command (saved from your settings.json) exactly as Claude Code would, killing it after 10 seconds if it hangs. It never runs anything taken from the input.
+- **Conversation text** is read when you read, search or hand off a session. Nothing is indexed or sent anywhere. With **Keep history** on (off by default), copies are written unencrypted to AgentPulse's own folder; you can delete them in Settings.
 - **No open ports.** Nothing on your network or in your browser can talk to AgentPulse.
 - **Locked-down UI.** Each window can call only the app functions it needs; no file, shell or network access. Strict Content Security Policy.
 - **Approvals fail safe.** Uses Claude Code's official `PermissionRequest` hook. The hook only waits when you turned the feature on *and* the app is running; it hands the request over with a random ID and accepts exactly two answers for exactly that ID: allow once, or deny. Anything else (timeout, app closed, odd answer, error) produces no output, so Claude Code shows its normal prompt. There is no "always allow".

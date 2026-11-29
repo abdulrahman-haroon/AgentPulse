@@ -24,7 +24,7 @@
       {
         "label": "widget",
         "title": "AgentPulse widget",
-        "width": 340,
+        "width": 620,
         "height": 150,
         "visible": false,
         "decorations": false,
@@ -32,7 +32,10 @@
         "shadow": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "resizable": false
+        "resizable": true,
+        "maximizable": false,
+        "minWidth": 300,
+        "maxWidth": 720
       }
     ],
     "security": {
