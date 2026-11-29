@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- **Organize sessions:** pin, rename, tag, add notes and archive, for every agent.
+- **Read and search conversations** inside the app.
+- **Handoff:** turn a session into a short brief to paste into another agent.
+- **Projects page:** every agent's work grouped by project.
+- **Graph view** of projects, sessions and sub-agents, in the app and the widget.
+- **Waiting for you:** a filter on Live.
+- **Floating widget:** drag to resize; it grows as sessions arrive and lists every busy one. Rows show project, model and where the session runs.
+- **Keep history** (off by default): saved copies of conversations that outlast the agents' own logs.
+
 ## 0.3.5
 
 - **Fixed: a working Claude Code session could show as Done.** When a session was resumed, Claude Code reported "session started" right after your prompt, and AgentPulse took that as "waiting for you".
