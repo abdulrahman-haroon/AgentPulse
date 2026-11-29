@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- **Floating widget:** working, needs-you and not-yet-checked finished sessions now stand out clearly.
+
 ## 0.4.0
 
 - **Organize sessions:** pin, rename, tag, add notes and archive, for every agent.
