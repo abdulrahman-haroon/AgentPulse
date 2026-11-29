@@ -244,6 +244,7 @@ export default function Widget() {
                     <span className={`w-gmark w-gmark-${g.provider}`} aria-hidden="true" />
                     <span className="w-gname">{g.label}</span>
                     <span className="w-gcounts">{g.counts}</span>
+                    {!open && g.sessions.some((s) => unchecked.has(s.id)) && <span className="w-new">{g.sessions.filter((s) => unchecked.has(s.id)).length} new</span>}
                     {g.today && <span className="w-gtoday" title="Today">{g.today}</span>}
                   </button>
                   {open && (
@@ -252,12 +253,14 @@ export default function Widget() {
                       <ul className="w-list">
                         {shown.map((s) => (
                           <li key={s.id}>
-                            <button className={`w-row w-row-${s.state}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
+                            <button className={`w-row w-row-${s.state} ${unchecked.has(s.id) ? "w-row-new" : ""}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
                               <StatusDot state={s.state} />
                               <span className="w-main">
                                 <span className="w-line">
-                                  <span className="w-title">{s.title}</span>
                                   {unchecked.has(s.id) && <span className="w-new" title="Finished, not checked yet">new</span>}
+                                  {s.state === "working" && <span className="w-new w-flag-working">working</span>}
+                                  {s.state === "needs_you" && <span className="w-new w-flag-needs">needs you</span>}
+                                  <span className="w-title">{s.title}</span>
                                   <span className="w-cost">{s.provider === "copilot" ? `${s.requests} req` : money(s.cost)}</span>
                                 </span>
                                 <span className="w-tags">
@@ -265,7 +268,7 @@ export default function Widget() {
                                   {s.model && <span className="w-tag w-model" title="Model">{s.model.replace(/^claude-/, "")}</span>}
                                   <span className="w-tag w-where">{where(s)}</span>
                                   {twins.has(`${s.project}\n${s.title}`) && <span className="w-tag w-where">started {CLOCK.format(new Date(s.started))}</span>}
-                                  <span className={`w-tag w-state w-state-${s.state}`}>{when(s, now)}</span>
+                                  {(s.state === "done" || s.state_since) && <span className={`w-tag w-state w-state-${s.state}`}>{when(s, now)}</span>}
                                 </span>
                                 {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
                               </span>
