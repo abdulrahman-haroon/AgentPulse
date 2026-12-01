@@ -6,6 +6,8 @@
 //! - user.message (`content`), assistant.turn_start → working. NOT assistant.turn_end: Copilot ends
 //!   a "turn" after every model call; `session.usage_checkpoint` marks the finished task.
 //! - permission.requested / .completed → needs you / working again
+//! - tool.execution_start / _complete of `ask_question` (Visual Studio) or `ask_user` (CLI): a
+//!   question to the user → needs you / working again
 //! - session.usage_record (`usage.model`, `inputTokens`, `outputTokens`,
 //!   `copilotUsage.totalNanoAiu` = AI credits used) → one request
 //! - subagent.started / .completed (`toolCallId`, `agentName`, `agentDescription`, `executionMode`)
@@ -18,7 +20,7 @@ use crate::logs::{self, FileData, Provider, Request, SubAgent};
 use jiff::Timestamp;
 use serde_json::Value;
 
-/// Events we read. Everything else (tool calls, hooks, base64 assets, model snapshots; most of
+/// Events we read. Everything else (other tool calls, hooks, base64 assets, model snapshots; most of
 /// the ~1 GB a heavy user has) is skipped before JSON parsing.
 const HANDLED: &[&str] = &[
     "session.start",
@@ -37,6 +39,9 @@ const HANDLED: &[&str] = &[
     "subagent.completed",
     "subagent.failed",
 ];
+
+/// Tools that stop and wait for the user's answer.
+const QUESTION_TOOLS: [&str; 2] = ["ask_question", "ask_user"];
 
 /// `entrypoint` of sessions from Visual Studio's own Copilot folder.
 pub const VISUAL_STUDIO: &str = "visual-studio";
@@ -84,7 +89,13 @@ fn prompt(p: &Value) -> String {
 pub fn ingest(d: &mut FileData, line: &str, session: &str) {
     // Real lines start with the type, so most are skipped without parsing.
     if let Some(kind) = line.strip_prefix("{\"type\":\"").and_then(|r| r.split('"').next()) {
-        if !HANDLED.contains(&kind) {
+        // Tool events are many and large: parse only a question and its answer.
+        let wanted = match kind {
+            "tool.execution_start" => QUESTION_TOOLS.iter().any(|t| line.contains(&format!("\"{t}\""))),
+            "tool.execution_complete" => d.question.as_deref().is_some_and(|id| line.contains(id)),
+            _ => HANDLED.contains(&kind),
+        };
+        if !wanted {
             return;
         }
     }
@@ -118,6 +129,7 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
                 m.cwd = cwd.to_string();
             }
             m.last_stop = Some("end_turn".into()); // open, waiting for a prompt
+            d.question = None;
             m.ended = false;
         }
         "user.message" => {
@@ -128,10 +140,30 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
             }
             m.last_stop = None;
             m.ended = false;
+            d.question = None;
         }
+        "tool.execution_start" => {
+            if let (Some(name), Some(id)) = (text(p, &["toolName"]), text(p, &["toolCallId"])) {
+                if QUESTION_TOOLS.contains(&name) {
+                    d.question = Some(id.to_string());
+                    m.last_stop = Some("needs_input".into());
+                }
+            }
+        }
+        "tool.execution_complete" => {
+            if d.question.is_some() && d.question.as_deref() == text(p, &["toolCallId"]) {
+                d.question = None;
+                m.last_stop = None;
+            }
+        }
+        // A permission for a parallel tool call must not hide a question that is still open.
+        "permission.completed" if d.question.is_some() => {}
         "assistant.turn_start" | "permission.completed" => m.last_stop = None,
         "permission.requested" => m.last_stop = Some("needs_input".into()),
-        "abort" => m.last_stop = Some("end_turn".into()),
+        "abort" => {
+            m.last_stop = Some("end_turn".into());
+            d.question = None;
+        }
         "session.usage_checkpoint" => {
             m.last_stop = Some("end_turn".into());
             // Visual Studio writes no usage records, only this running credit total per session.
@@ -146,6 +178,7 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
             }
         }
         "session.shutdown" => {
+            d.question = None;
             m.last_stop = Some("end_turn".into());
             m.ended = true;
         }
@@ -227,6 +260,24 @@ mod tests {
         // CLI sessions report usage per request; their checkpoints must not count twice
         let cli = feed(&[START, r#"{"type":"session.usage_checkpoint","data":{"totalNanoAiu":9},"id":"d","timestamp":"2026-06-15T12:01:00Z"}"#]);
         assert!(cli.requests.is_empty());
+    }
+
+    #[test]
+    fn a_question_needs_you_until_it_is_answered() {
+        for tool in QUESTION_TOOLS {
+            let mut d = feed(&[START, ASK]);
+            let mut state = |kind: &str, data: &str| {
+                let line = format!(r#"{{"type":"{kind}","data":{data},"id":"q","timestamp":"2026-06-15T12:00:30Z"}}"#);
+                ingest(&mut d, &line, "cs1");
+                d.meta["cs1"].last_stop.clone()
+            };
+            let needs = Some("needs_input".to_string());
+            assert_eq!(state("tool.execution_start", &format!(r#"{{"toolCallId":"c1","toolName":"{tool}"}}"#)), needs);
+            // another tool finishing, or its permission, doesn't answer the question
+            assert_eq!(state("tool.execution_complete", r#"{"toolCallId":"c2"}"#), needs);
+            assert_eq!(state("permission.completed", r#"{"requestId":"r1"}"#), needs);
+            assert_eq!(state("tool.execution_complete", r#"{"toolCallId":"c1"}"#), None);
+        }
     }
 
     #[test]

@@ -110,12 +110,30 @@ const MAX_TITLE_CHARS: usize = 80;
 
 /// One line, whitespace collapsed (control chars go with it), capped: a preview, not a transcript.
 pub fn one_line(s: &str, max: usize) -> String {
+    let s = drop_file_links(s);
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = flat.chars().filter(|c| !c.is_control()).take(max).collect();
     if flat.chars().count() > max {
         out.push('…');
     }
     out
+}
+
+/// VS Code writes a pasted image as `[Pasted Image](file:///…)`: a long link into the user's
+/// profile that nobody can use. The label stays, the target goes.
+fn drop_file_links(s: &str) -> std::borrow::Cow<'_, str> {
+    let next = |t: &str| ["](file:", "](vscode"].iter().filter_map(|m| t.find(m)).min();
+    if next(s).is_none() {
+        return s.into();
+    }
+    let (mut out, mut rest) = (String::new(), s);
+    while let Some(at) = next(rest) {
+        out.push_str(&rest[..=at]);
+        // A link cut off mid-way takes the rest with it.
+        rest = rest[at..].find(')').map_or("", |end| &rest[at + end + 1..]);
+    }
+    out.push_str(rest);
+    out.into()
 }
 
 /// A title from the first thing the user asked (for agents that don't write titles).
@@ -137,6 +155,8 @@ pub struct FileData {
     pub(crate) model: Option<String>,
     /// Codex's running token total, so repeated snapshots aren't counted twice.
     pub(crate) total: u64,
+    /// Tool call id of a Copilot question nobody has answered yet.
+    pub(crate) question: Option<String>,
     /// Background command id → (session, started).
     pub(crate) shells: HashMap<String, (String, Timestamp)>,
     pub(crate) shells_done: HashSet<String>,
@@ -600,6 +620,13 @@ pub mod tests {
     }
 
     const TS: &str = "2026-06-15T12:00:00.000Z";
+
+    #[test]
+    fn pasted_image_links_never_reach_titles() {
+        let p = "[Pasted Image](file:///c%3A/Users/someone/x.png) rename the column [a](https://example.com)";
+        assert_eq!(one_line(p, 200), "[Pasted Image] rename the column [a](https://example.com)");
+        assert_eq!(one_line("see [x](file:///c%3A/Users/some", 200), "see [x]");
+    }
 
     #[test]
     fn background_commands_run_until_they_report_back() {

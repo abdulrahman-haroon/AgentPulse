@@ -32,13 +32,46 @@ pub struct Details {
 
 const MAX_REPLY_CHARS: usize = 300;
 
-/// The end of a message (what it finished on), on one line.
-fn ending(s: &str) -> String {
-    let flat = crate::logs::one_line(s, usize::MAX);
-    match flat.chars().count().checked_sub(MAX_REPLY_CHARS) {
-        Some(skip) if skip > 0 => format!("…{}", flat.chars().skip(skip).collect::<String>()),
-        _ => flat,
+/// Phones show ntfy messages as plain text, so Markdown marks are only noise there.
+fn plain(line: &str) -> String {
+    let line = line.trim();
+    if line.starts_with("```") || (line.starts_with('|') && line.chars().all(|c| "|-: ".contains(c))) {
+        return String::new();
     }
+    let line = line.trim_start_matches('#').trim_start();
+    let line = match line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+        Some(item) => format!("• {item}"),
+        None => line.to_string(),
+    };
+    // [label](target) → label
+    let mut out = String::new();
+    let mut rest = line.as_str();
+    while let Some(mid) = rest.find("](") {
+        let (Some(open), Some(end)) = (rest[..mid].rfind('['), rest[mid..].find(')')) else { break };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..mid]);
+        rest = &rest[mid + end + 1..];
+    }
+    out.push_str(rest);
+    out.replace("**", "").replace('`', "")
+}
+
+/// The end of a message (what it finished on): as many whole lines as fit, or the last whole
+/// words of a long final line.
+fn ending(s: &str) -> String {
+    let lines: Vec<String> = s.lines().map(|l| crate::logs::one_line(&plain(l), usize::MAX)).filter(|l| !l.is_empty()).collect();
+    let (mut from, mut used) = (lines.len(), 0);
+    while from > 0 && used + lines[from - 1].chars().count() < MAX_REPLY_CHARS {
+        from -= 1;
+        used += lines[from].chars().count() + 1;
+    }
+    if from < lines.len() {
+        return lines[from..].join("\n");
+    }
+    let Some(last) = lines.last() else { return String::new() };
+    let Some(skip) = last.chars().count().checked_sub(MAX_REPLY_CHARS).filter(|n| *n > 0) else { return last.clone() };
+    let tail: String = last.chars().skip(skip).collect();
+    format!("…{}", tail.split_once(' ').map_or(tail.as_str(), |(_, words)| words))
 }
 
 /// "45s", "12m", "1h 5m"
@@ -55,28 +88,31 @@ fn took(secs: i64) -> String {
 pub fn payload(p: &PushSettings, a: &Alert, d: &Details) -> Value {
     let agent = if d.agent.is_empty() { "Claude Code" } else { &d.agent };
     let done = a.kind == AlertKind::Done;
-    let (title, mut message) = if a.kind == AlertKind::Notice {
+    // Sections of the message, a blank line between them: what it's about, how it ended, numbers.
+    let reply = if p.include_reply && done { ending(&d.last_reply) } else { String::new() };
+    let reply = if reply.is_empty() { reply } else { format!("Ended with:\n{reply}") };
+    let (title, sections) = if a.kind == AlertKind::Notice {
         if p.include_details {
-            (a.title.clone(), a.body.clone())
+            (a.title.clone(), vec![a.body.clone()])
         } else {
-            ("AgentPulse notice".to_string(), "A budget, limit, stuck or digest alert. Open AgentPulse for details.".to_string())
+            ("AgentPulse notice".to_string(), vec!["A budget, limit, stuck or digest alert. Open AgentPulse for details.".to_string()])
         }
     } else if !p.include_details {
         let title = format!("{agent} {}", if done { "finished" } else { "needs you" });
         let message = if done { "A task is done. Open AgentPulse for details." } else { "A session is waiting for your answer." };
-        (title, message.to_string())
+        (title, vec![message.to_string(), reply])
     } else {
         let title = format!("{agent} {} · {}", if done { "finished" } else { "needs you" }, a.project);
-        let mut lines = Vec::new();
-        if !d.session_title.is_empty() {
-            lines.push(d.session_title.clone());
+        let asked = if done { crate::logs::one_line(&d.last_prompt, 160) } else { String::new() };
+        let mut about = Vec::new();
+        // Some agents title a session with its first prompt: don't say it twice.
+        if !d.session_title.is_empty() && (asked.is_empty() || !asked.starts_with(d.session_title.trim_end_matches('…'))) {
+            about.push(d.session_title.clone());
         }
-        if done {
-            if !d.last_prompt.is_empty() {
-                lines.push(format!("You asked: {}", crate::logs::one_line(&d.last_prompt, 160)));
-            }
-        } else if !a.body.is_empty() {
-            lines.push(a.body.clone()); // the agent's question / the tool it wants to use
+        if !asked.is_empty() {
+            about.push(format!("You asked: {asked}"));
+        } else if !done && !a.body.is_empty() {
+            about.push(a.body.clone()); // the agent's question / the tool it wants to use
         }
         let facts: Vec<String> = [
             a.took_secs.filter(|_| done).map(|s| format!("Worked {}", took(s))),
@@ -86,14 +122,10 @@ pub fn payload(p: &PushSettings, a: &Alert, d: &Details) -> Value {
         .into_iter()
         .flatten()
         .collect();
-        if !facts.is_empty() {
-            lines.push(facts.join(" · "));
-        }
-        (title, if lines.is_empty() { "—".to_string() } else { lines.join("\n") })
+        (title, vec![about.join("\n"), reply, facts.join(" · ")])
     };
-    if p.include_reply && done && !d.last_reply.is_empty() {
-        message = format!("{message}\nEnded with: {}", ending(&d.last_reply));
-    }
+    let message = sections.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+    let message = if message.is_empty() { "—".to_string() } else { message };
     json!({
         "topic": p.topic,
         "title": title,
@@ -164,11 +196,11 @@ mod tests {
     fn details_only_when_opted_in() {
         let body = payload(&settings(true), &alert(AlertKind::NeedsYou), &details());
         assert_eq!(body["title"], "Copilot needs you · secret-project");
-        assert_eq!(body["message"], "Secret title\nAllow rm -rf build?\n$2.78 so far · opus-5-5");
+        assert_eq!(body["message"], "Secret title\nAllow rm -rf build?\n\n$2.78 so far · opus-5-5");
         let mut done = alert(AlertKind::Done);
         done.took_secs = Some(754);
         let body = payload(&settings(true), &done, &details());
-        assert_eq!(body["message"], "Secret title\nYou asked: secret prompt\nWorked 12m · $2.78 so far · opus-5-5");
+        assert_eq!(body["message"], "Secret title\nYou asked: secret prompt\n\nWorked 12m · $2.78 so far · opus-5-5");
         // nothing known: still a valid message
         assert_eq!(payload(&settings(true), &done, &Details::default())["message"], "Worked 12m");
         assert_eq!(took(45), "45s");
@@ -182,12 +214,26 @@ mod tests {
         let mut s = settings(false);
         s.include_reply = true;
         let body = payload(&s, &done, &details());
-        assert_eq!(body["message"], "A task is done. Open AgentPulse for details.\nEnded with: secret reply");
+        assert_eq!(body["message"], "A task is done. Open AgentPulse for details.\n\nEnded with:\nsecret reply");
         assert!(!body.to_string().contains("secret-project"));
         assert!(!payload(&s, &alert(AlertKind::NeedsYou), &details()).to_string().contains("secret reply"));
         let long = format!("{}the end", "x ".repeat(400));
         assert!(ending(&long).starts_with('\u{2026}') && ending(&long).ends_with("the end"));
-        assert_eq!(ending(&long).chars().count(), MAX_REPLY_CHARS + 1);
+        assert!(ending(&long).chars().count() <= MAX_REPLY_CHARS + 1);
+    }
+
+    #[test]
+    fn reply_reads_as_plain_text_and_starts_on_a_whole_line() {
+        let md = "## Done\n\n- Renamed **Name** to `Id` in [the table](src/a.ts:4)\n\n```\nnpm test\n```";
+        assert_eq!(ending(md), "Done\n• Renamed Name to Id in the table\nnpm test");
+        let long = format!("{}\nLast line.", "word ".repeat(100));
+        assert_eq!(ending(&long), "Last line.");
+        let one = ending(&"word ".repeat(100));
+        assert!(one.starts_with("…word ") && one.chars().count() <= MAX_REPLY_CHARS + 1);
+        // a title that is only the start of the prompt isn't repeated
+        let d = Details { session_title: "add rate…".into(), last_prompt: "add rate limiting".into(), ..Default::default() };
+        let message = payload(&settings(true), &alert(AlertKind::Done), &d);
+        assert_eq!(message["message"], "You asked: add rate limiting");
     }
 
     #[test]
