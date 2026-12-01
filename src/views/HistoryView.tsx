@@ -3,6 +3,9 @@ import type { Dashboard } from "../api";
 import { money, tokens } from "../format";
 import { DailyBars, Heatmap, RankedBars } from "../components/Charts";
 
+import { sessionHistory } from "../api";
+import { download, sessionsCsv } from "../csv";
+
 const RANGES = [7, 30] as const;
 
 export function HistoryView({ data }: { data: Dashboard }) {
@@ -11,16 +14,26 @@ export function HistoryView({ data }: { data: Dashboard }) {
   const total = days.reduce((s, d) => s + d.cost, 0);
   const totalTokens = days.reduce((s, d) => s + d.tokens, 0);
   const active = days.filter((d) => d.cost > 0).length;
+  const [error, setError] = useState<string | null>(null);
+  // Every listed session (not just the selected range), saved by the webview to Downloads.
+  const exportCsv = () => {
+    setError(null);
+    sessionHistory().then((rows) => download("agentpulse-sessions.csv", sessionsCsv(rows))).catch((e) => setError(String(e)));
+  };
 
   return (
     <>
-      <div className="filters" role="group" aria-label="Time range">
-        {RANGES.map((r) => (
-          <button key={r} className={`seg ${range === r ? "seg-on" : ""}`} aria-pressed={range === r} onClick={() => setRange(r)}>
-            Last {r} days
-          </button>
-        ))}
+      <div className="history-bar">
+        <div className="filters" role="group" aria-label="Time range">
+          {RANGES.map((r) => (
+            <button key={r} className={`seg ${range === r ? "seg-on" : ""}`} aria-pressed={range === r} onClick={() => setRange(r)}>
+              Last {r} days
+            </button>
+          ))}
+        </div>
+        <button className="ghost" onClick={exportCsv}>Export sessions (CSV)</button>
       </div>
+      {error && <p className="reply-error" role="alert">{error}</p>}
 
       <section className="card">
         <div className="card-head">

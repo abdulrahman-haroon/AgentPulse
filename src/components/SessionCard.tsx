@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cancelReply, dismissReply, focusSession, openSession, sendReply, type PermissionMode, type Reply, type Session } from "../api";
+import { cancelReply, dismissReply, focusSession, openSession, sendReply, setMute, type PermissionMode, type Reply, type Session } from "../api";
 import { money, since } from "../format";
 import { StatusBadge } from "./StatusBadge";
 import { SpinIcon } from "./Icons";
@@ -22,6 +22,31 @@ function openLabel(s: Session) {
   if (s.provider !== "claude") return "Open in VS Code"; // other agents: their project; Resume/Reply drive `claude` only
   if (s.entrypoint.includes("vscode")) return "Open in VS Code";
   return s.state === "working" || s.state === "needs_you" ? null : "Resume in terminal";
+}
+
+function MuteControl({ s, run }: { s: Session; run: (f: () => Promise<unknown>) => void }) {
+  if (s.muted) {
+    const key = `${s.muted}:${s.muted === "session" ? s.id : s.project}`;
+    return <button className="mute" title={`Unmute this ${s.muted}`} onClick={() => run(() => setMute(key, null))}>Muted · undo</button>;
+  }
+  return (
+    <select
+      className="mute"
+      value=""
+      aria-label="Mute notifications"
+      title="No notification, sound or phone alert, approval requests included"
+      onChange={(e) => {
+        const [kind, minutes] = e.target.value.split(":");
+        run(() => setMute(`${kind}:${kind === "session" ? s.id : s.project}`, Number(minutes)));
+      }}
+    >
+      <option value="" disabled>Mute</option>
+      <option value="session:60">This session, 1 hour</option>
+      <option value="session:480">This session, 8 hours</option>
+      {s.project && <option value="project:60">This project, 1 hour</option>}
+      {s.project && <option value="project:0">This project, until unmuted</option>}
+    </select>
+  );
 }
 
 function ReplyPanel({ r, onAgain }: { r: Reply; onAgain: () => void }) {
@@ -92,6 +117,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
         <ProviderTag provider={s.provider} />
         <AgentChip running={s.agents_running} total={s.agents_total} />
         <span className="session-time">{timeLabel(s, now)}</span>
+        <MuteControl s={s} run={run} />
       </header>
       <h3 className="session-title" title={s.title}>{s.title}</h3>
       <p className="session-meta">
@@ -100,6 +126,9 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
         {s.provider === "claude" && <span>{s.entrypoint.includes("vscode") ? "VS Code" : "terminal"}</span>}
       </p>
       {s.state === "needs_you" && s.message && <p className="session-message">{s.message}</p>}
+      {s.background > 0 && (
+        <p className="session-meta"><span><SpinIcon /> {s.background} background command{s.background === 1 ? "" : "s"} still running</span></p>
+      )}
       <AgentList agents={s.agents} total={s.agents_total} now={now} />
 
       <footer className="session-foot">
@@ -108,6 +137,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
           <span className="muted"> · {s.requests} {s.requests === 1 ? "request" : "requests"}</span>
         </span>
         <span className="session-actions">
+          {s.has_terminal && <button className="ghost" disabled={busy} onClick={() => run(() => focusSession(s.id))}>Show terminal</button>}
           {open && <button className="ghost" disabled={busy} onClick={() => run(() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)))}>{open}</button>}
           {canReply && !composing && <button className="primary" onClick={() => setComposing(true)}>Reply</button>}
         </span>

@@ -122,6 +122,41 @@ pub fn read(files: &[(PathBuf, Provider)]) -> Vec<Message> {
     out
 }
 
+const MAX_CHANGED_FILES: usize = 500;
+
+/// Files Claude's edit tools were pointed at, in first-touched order (a refused edit is listed
+/// too). Paths only, never what was written.
+pub fn changed_files(files: &[PathBuf]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for path in files {
+        let Ok(file) = File::open(path) else { continue };
+        for raw in BufReader::new(file).split(b'\n').map_while(Result::ok) {
+            let Ok(line) = std::str::from_utf8(&raw) else { continue };
+            if !line.contains("\"tool_use\"") || !line.contains("_path\"") {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+            if v["type"] != "assistant" {
+                continue;
+            }
+            for b in v["message"]["content"].as_array().into_iter().flatten() {
+                let key = match (b["type"].as_str(), b["name"].as_str()) {
+                    (Some("tool_use"), Some("Edit" | "Write" | "MultiEdit")) => "file_path",
+                    (Some("tool_use"), Some("NotebookEdit")) => "notebook_path",
+                    _ => continue,
+                };
+                let Some(p) = b["input"][key].as_str() else { continue };
+                let p = logs::one_line(p, 400);
+                if out.len() < MAX_CHANGED_FILES && seen.insert(p.clone()) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn words(query: &str) -> Vec<String> {
     query.split_whitespace().map(lower).collect()
 }
@@ -187,6 +222,15 @@ mod tests {
     // Synthetic lines in each agent's shape.
     fn got(provider: Provider, line: &str) -> Option<(&'static str, String)> {
         parse(line, provider).map(|(r, t, _)| (r, t))
+    }
+
+    #[test]
+    fn changed_files_lists_edit_targets_once_and_never_content() {
+        let p = std::env::temp_dir().join(format!("agentpulse-changed-{}.jsonl", std::process::id()));
+        let call = |tool: &str, path: &str| format!(r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","name":"{tool}","input":{{"file_path":"{path}","content":"secret"}}}}]}}}}"#);
+        std::fs::write(&p, [call("Edit", "src/a.rs"), call("Read", "src/read.rs"), call("Write", "src/b.rs"), call("Edit", "src/a.rs")].join("\n")).unwrap();
+        assert_eq!(changed_files(std::slice::from_ref(&p)), ["src/a.rs", "src/b.rs"]);
+        std::fs::remove_file(&p).unwrap();
     }
 
     #[test]

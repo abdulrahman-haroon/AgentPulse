@@ -199,11 +199,7 @@ pub fn focus_visual_studio(cwd: &str) -> Result<(), String> {
         fn EnumWindows(callback: unsafe extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
         fn IsWindowVisible(window: isize) -> i32;
         fn GetWindowTextW(window: isize, text: *mut u16, max: i32) -> i32;
-        fn IsIconic(window: isize) -> i32;
-        fn ShowWindowAsync(window: isize, command: i32) -> i32;
-        fn SetForegroundWindow(window: isize) -> i32;
     }
-    const SW_RESTORE: i32 = 9;
     struct Search {
         names: Vec<String>,
         found: isize,
@@ -226,16 +222,54 @@ pub fn focus_visual_studio(cwd: &str) -> Result<(), String> {
     if search.found == 0 {
         return Err("No Visual Studio window has this project open.".into());
     }
-    // SAFETY: plain calls on a window handle; a window closed meanwhile just makes them fail.
-    unsafe {
-        if IsIconic(search.found) != 0 {
-            ShowWindowAsync(search.found, SW_RESTORE);
-        }
-        if SetForegroundWindow(search.found) == 0 {
-            return Err("Windows didn't let Visual Studio come to the front.".into());
-        }
+    if !raise(search.found) {
+        return Err("Windows didn't let Visual Studio come to the front.".into());
     }
     Ok(())
+}
+
+/// Restores (if minimized) and brings a window to the front.
+#[cfg(windows)]
+fn raise(window: isize) -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn IsIconic(window: isize) -> i32;
+        fn ShowWindowAsync(window: isize, command: i32) -> i32;
+        fn SetForegroundWindow(window: isize) -> i32;
+    }
+    const SW_RESTORE: i32 = 9;
+    // SAFETY: plain calls on a window handle; a window closed meanwhile just makes them fail.
+    unsafe {
+        if IsIconic(window) != 0 {
+            ShowWindowAsync(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window) != 0
+    }
+}
+
+/// Brings forward the terminal a session started in. The numbers come from the hook, so the window
+/// must still belong to that process. In Windows Terminal this is the window, not the tab.
+#[cfg(windows)]
+pub fn focus_terminal(window: i64, pid: u32) -> Result<(), String> {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindowThreadProcessId(window: isize, pid: *mut u32) -> u32;
+    }
+    let window = window as isize;
+    let mut owner = 0u32;
+    // SAFETY: `owner` is a valid out pointer; a stale handle returns 0 and leaves it unset.
+    unsafe { GetWindowThreadProcessId(window, &mut owner) };
+    if owner != pid {
+        return Err("That terminal window is closed.".into());
+    }
+    if !raise(window) {
+        return Err("Windows didn't let the terminal come to the front.".into());
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+pub fn focus_terminal(_window: i64, _pid: u32) -> Result<(), String> {
+    Err("Showing the terminal works on Windows only.".into())
 }
 #[cfg(not(windows))]
 pub fn focus_visual_studio(_cwd: &str) -> Result<(), String> {

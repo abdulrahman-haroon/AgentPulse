@@ -18,6 +18,9 @@ pub struct PushSettings {
     pub on_needs_you: bool,
     /// Include project name and Claude's question. Off = generic text only.
     pub include_details: bool,
+    /// Add the end of the agent's last message to "finished" pushes. Conversation text, so its
+    /// own opt-in.
+    pub include_reply: bool,
 }
 
 impl Default for PushSettings {
@@ -29,6 +32,7 @@ impl Default for PushSettings {
             on_done: true,
             on_needs_you: true,
             include_details: false,
+            include_reply: false,
         }
     }
 }
@@ -102,9 +106,60 @@ pub struct HistorySettings {
     pub keep: bool,
 }
 
+/// AgentPulse's own alerts (see alerts.rs). 0 = off.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct AlertSettings {
+    /// A working session with nothing new for this many minutes.
+    pub stuck_minutes: u64,
+    /// Estimated cost in USD.
+    pub daily_budget: f64,
+    pub monthly_budget: f64,
+    /// Per project per day.
+    pub project_budget: f64,
+    /// Plan usage at or above this.
+    pub limit_percent: u8,
+    pub weekly_digest: bool,
+    pub quiet_enabled: bool,
+    /// "HH:MM", local time. From later than to = over midnight.
+    pub quiet_from: String,
+    pub quiet_to: String,
+    pub quiet_allow_needs_you: bool,
+}
+
+impl Default for AlertSettings {
+    fn default() -> Self {
+        Self {
+            stuck_minutes: 0,
+            daily_budget: 0.0,
+            monthly_budget: 0.0,
+            project_budget: 0.0,
+            limit_percent: 0,
+            weekly_digest: false,
+            quiet_enabled: false,
+            quiet_from: "22:00".into(),
+            quiet_to: "07:00".into(),
+            quiet_allow_needs_you: true,
+        }
+    }
+}
+
+impl AlertSettings {
+    pub fn quiet_at(&self, t: jiff::civil::Time) -> bool {
+        let (Ok(from), Ok(to)) = (self.quiet_from.parse::<jiff::civil::Time>(), self.quiet_to.parse::<jiff::civil::Time>()) else { return false };
+        self.quiet_enabled && if from <= to { t >= from && t < to } else { t >= from || t < to }
+    }
+
+    /// Sound and phone push are held back; the desktop notification still shows.
+    pub fn silences(&self, kind: crate::events::AlertKind, t: jiff::civil::Time) -> bool {
+        self.quiet_at(t) && !(self.quiet_allow_needs_you && kind == crate::events::AlertKind::NeedsYou)
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    pub alerts: AlertSettings,
     pub history: HistorySettings,
     pub push: PushSettings,
     pub approvals: ApprovalSettings,
@@ -125,6 +180,19 @@ pub fn validate_push(p: &PushSettings) -> Result<(), String> {
 }
 
 pub fn validate(s: &Settings) -> Result<(), String> {
+    let a = &s.alerts;
+    if a.stuck_minutes != 0 && !(2..=240).contains(&a.stuck_minutes) {
+        return Err("Stuck alert must be 0 (off) or 2 to 240 minutes.".into());
+    }
+    if [a.daily_budget, a.monthly_budget, a.project_budget].iter().any(|b| !b.is_finite() || *b < 0.0) {
+        return Err("Budgets must be 0 (off) or a positive amount.".into());
+    }
+    if a.limit_percent > 100 {
+        return Err("Plan limit warning must be 0 (off) to 100%.".into());
+    }
+    if [&a.quiet_from, &a.quiet_to].iter().any(|t| t.parse::<jiff::civil::Time>().is_err()) {
+        return Err("Quiet hours need a start and end time.".into());
+    }
     if s.push.enabled {
         validate_push(&s.push)?;
     }
@@ -186,6 +254,20 @@ mod tests {
         let quiet = SoundSettings { on_done: false, ..Default::default() };
         assert!(!quiet.wanted(AlertKind::Done) && quiet.wanted(AlertKind::NeedsYou));
         assert!(!SoundSettings { enabled: false, ..Default::default() }.wanted(AlertKind::NeedsYou));
+    }
+
+    #[test]
+    fn quiet_hours_wrap_midnight_and_can_let_needs_you_through() {
+        use crate::events::AlertKind;
+        let t = |h| jiff::civil::time(h, 0, 0, 0);
+        let q = AlertSettings { quiet_enabled: true, ..Default::default() }; // 22:00-07:00
+        assert!(q.quiet_at(t(23)) && q.quiet_at(t(3)) && !q.quiet_at(t(7)) && !q.quiet_at(t(12)));
+        assert!(q.silences(AlertKind::Done, t(23)) && !q.silences(AlertKind::NeedsYou, t(23)));
+        assert!(!AlertSettings::default().quiet_at(t(23)));
+        let day = AlertSettings { quiet_from: "09:00".into(), quiet_to: "17:00".into(), ..q.clone() };
+        assert!(day.quiet_at(t(9)) && !day.quiet_at(t(17)) && !day.quiet_at(t(3)));
+        let bad = AlertSettings { quiet_from: "late".into(), ..q };
+        assert!(validate(&Settings { alerts: bad, ..Default::default() }).is_err());
     }
 
     #[test]

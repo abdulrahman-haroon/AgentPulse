@@ -1,4 +1,5 @@
 mod actions;
+mod alerts;
 mod codex;
 mod copilot;
 mod events;
@@ -6,6 +7,7 @@ mod hooks;
 mod library;
 mod limits;
 mod logs;
+mod mutes;
 mod pricing;
 mod push;
 mod settings;
@@ -50,6 +52,9 @@ struct AppState {
     /// The user's names, notes, tags and pins, mirrored in `organize_path`.
     organize: Mutex<library::Organize>,
     organize_path: PathBuf,
+    /// Muted / snoozed sessions and projects.
+    mutes: Mutex<mutes::Mutes>,
+    mutes_path: PathBuf,
     /// Saved conversation copies ("Keep history").
     saved_dir: PathBuf,
 }
@@ -115,6 +120,7 @@ async fn test_push(push: settings::PushSettings) -> Result<(), String> {
         last_prompt: "add a dark mode toggle to the settings page and remember the choice".into(),
         model: "claude-opus-5-5".into(),
         cost: Some(2.78),
+        last_reply: "Done. The toggle is in Settings and your choice is remembered. All tests pass.".into(),
     };
     let mut body = push::payload(&push, &sample, &details);
     body["title"] = format!("Test: {}", body["title"].as_str().unwrap_or_default()).into();
@@ -142,8 +148,15 @@ fn test_sound(kind: String) {
 
 /// What our own log index knows about a session, for the phone message. Hook-only sessions
 /// (no log yet) are Claude Code with nothing else known.
-fn push_details(app: &AppHandle, session: &str) -> push::Details {
+fn push_details(app: &AppHandle, session: &str, with_reply: bool) -> push::Details {
     let state = app.state::<AppState>();
+    // Only the final message of the latest turn: nothing if the user spoke last.
+    let last_reply = with_reply
+        .then(|| session_files(&state).ok()?.get(session).map(|f| transcript::read(f))?.pop())
+        .flatten()
+        .filter(|m| m.role == "agent")
+        .map(|m| m.text)
+        .unwrap_or_default();
     let Ok(cache) = state.cache.lock() else { return push::Details::default() };
     let meta = cache.meta();
     let m = meta.get(session);
@@ -154,13 +167,16 @@ fn push_details(app: &AppHandle, session: &str) -> push::Details {
         last_prompt: m.map(|m| m.last_prompt.clone()).unwrap_or_default(),
         model: m.and_then(|m| m.model.clone()).filter(|x| !x.starts_with('<')).unwrap_or_default(),
         cost: (!costs.is_empty()).then(|| costs.iter().sum()),
+        last_reply,
     }
 }
 
 /// Desktop notification and chime for every alert; phone push if the user turned it on.
 fn on_alert(app: &AppHandle, alert: &events::Alert) {
-    use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().title(&alert.title).body(&alert.body).show();
+    let muted = is_muted(&app.state::<AppState>(), alert);
+    if !muted {
+        toast(app, alert);
+    }
     // Already looking at the dashboard? Then it's seen, no badge.
     let looking = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
     if alert.kind == AlertKind::Done && !alert.session.is_empty() && !looking {
@@ -168,18 +184,62 @@ fn on_alert(app: &AppHandle, alert: &events::Alert) {
             u.insert(alert.session.clone());
         }
     }
+    if muted {
+        return;
+    }
     let s = app.state::<AppState>().settings.lock().map(|s| s.clone()).unwrap_or_default();
+    if s.alerts.silences(alert.kind, ZonedDateTime::now().time()) {
+        return;
+    }
     if s.sound.wanted(alert.kind) {
         sound::play(alert.kind);
     }
     if push::wanted(&s.push, alert) {
-        let body = push::payload(&s.push, alert, &push_details(app, &alert.session));
+        let body = push::payload(&s.push, alert, &push_details(app, &alert.session, s.push.include_reply && alert.kind == AlertKind::Done));
         tauri::async_runtime::spawn(async move {
             if let Err(e) = push::send(&s.push, &body).await {
                 eprintln!("[agentpulse] phone push failed: {e}");
             }
         });
     }
+}
+
+/// Every 30 s: AgentPulse's own alerts. Nothing is evaluated during quiet hours, so a budget or
+/// digest that comes due then arrives afterwards. What was sent is remembered across restarts.
+fn spawn_alerter(app: AppHandle, sent_path: PathBuf) {
+    std::thread::spawn(move || {
+        let mut sent: Vec<String> = std::fs::read_to_string(&sent_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        loop {
+            std::thread::sleep(Duration::from_secs(30));
+            let state = app.state::<AppState>();
+            let Ok(s) = state.settings.lock().map(|s| s.alerts.clone()) else { continue };
+            let off = s.stuck_minutes == 0 && s.daily_budget <= 0.0 && s.monthly_budget <= 0.0 && s.project_budget <= 0.0 && s.limit_percent == 0 && !s.weekly_digest;
+            if off || s.quiet_at(ZonedDateTime::now().time()) {
+                continue;
+            }
+            let Ok(d) = build_dashboard(&state) else { continue };
+            let due = {
+                let Ok(marks) = state.organize.lock().map(|m| m.clone()) else { continue };
+                let Ok(cache) = state.cache.lock() else { continue };
+                let requests = stats::dedupe(cache.requests());
+                let titles = titles_with_names(&cache, &marks);
+                let now = ZonedDateTime::now();
+                let input = alerts::Input { requests: &requests, sessions: &d.sessions, limits: &d.limits, titles: &titles, now: &now };
+                alerts::due(&s, &input, &sent.iter().cloned().collect())
+            };
+            if due.is_empty() {
+                continue;
+            }
+            for (key, alert) in due {
+                on_alert(&app, &alert);
+                sent.push(key);
+            }
+            sent.drain(..sent.len().saturating_sub(500));
+            if let Err(e) = serde_json::to_string(&sent).map_err(|e| e.to_string()).and_then(|t| write_atomic(&sent_path, &t)) {
+                eprintln!("[agentpulse] couldn't remember sent alerts: {e}");
+            }
+        }
+    });
 }
 
 /// Runs blocking work (file reads, locks the cache) off both the UI and async threads.
@@ -224,17 +284,7 @@ async fn open_session(app: AppHandle, id: String) -> Result<(), String> {
 /// agent (widget row click, Codex/Copilot cards). The folder comes from our log index, never from the UI.
 #[tauri::command]
 async fn focus_session(app: AppHandle, id: String) -> Result<(), String> {
-    blocking(app, move |s| {
-        let m = s.cache.lock().map_err(|e| e.to_string())?.meta().get(id.as_str()).map(|m| (*m).clone()).ok_or("Unknown session.")?;
-        mark_checked(s, &id);
-        if m.entrypoint == copilot::VISUAL_STUDIO {
-            return actions::focus_visual_studio(&m.cwd);
-        }
-        // Claude Code sessions that live in VS Code open their chat; the rest open their project.
-        let in_extension = m.provider == Provider::Claude && m.entrypoint.contains("vscode");
-        actions::open_in_vscode(&id, &m.cwd, in_extension)
-    })
-    .await
+    blocking(app, move |s| focus(s, &id)).await
 }
 
 /// Send a follow-up to a finished/idle session via Claude Code's headless mode.
@@ -264,38 +314,145 @@ fn dismiss_reply(state: TauriState<'_, AppState>, id: String) {
 #[tauri::command]
 async fn dashboard(app: AppHandle) -> Result<stats::Dashboard, String> {
     blocking(app, |state| {
-        let mut cache = state.cache.lock().map_err(|e| e.to_string())?;
-        refresh(state, &mut cache);
-        let live = state.live.lock().map_err(|e| e.to_string())?.clone();
-        let now = ZonedDateTime::now();
-        let marks = state.organize.lock().map_err(|e| e.to_string())?.clone();
-        let titles = titles_with_names(&cache, &marks);
-        let mut d = stats::build(cache.requests(), &titles, &cache.meta(), &cache.agents(), &live, &now);
-        d.limits = cache.limits(now.timestamp());
-        if let Ok(snap) = std::fs::read_to_string(&state.claude_limits_path) {
-            d.limits.extend(limits::claude(&snap, now.timestamp()));
-        }
-        let allowance = state.settings.lock().ok().and_then(|s| s.limits.copilot_allowance());
-        if let Some(l) = allowance.and_then(|a| limits::copilot(cache.requests(), a, now.timestamp())) {
-            d.limits.push(l);
-        }
-        d.sound_enabled = state.settings.lock().map(|s| s.sound.enabled).unwrap_or(true);
-        d.unchecked = state.unchecked.lock().map(|u| u.iter().cloned().collect()).unwrap_or_default();
-        d.replies = state.replies.views();
-        if let Ok(ap) = state.approvals.lock() {
-            d.approvals = stats::approval_views(&ap, &titles);
-        }
-        d.sources = state
-            .roots
-            .iter()
-            .map(|(dir, p)| stats::SourceView { provider: *p, label: p.label(), path: dir.to_string_lossy().into_owned(), found: dir.is_dir() })
-            .collect();
+        let d = build_dashboard(state)?;
         if let Ok(mut s) = state.states.lock() {
             *s = d.sessions.iter().map(|v| (v.id.clone(), v.state)).collect();
         }
         Ok(d)
     })
     .await
+}
+
+fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
+    let mut cache = state.cache.lock().map_err(|e| e.to_string())?;
+    refresh(state, &mut cache);
+    let live = state.live.lock().map_err(|e| e.to_string())?.clone();
+    let now = ZonedDateTime::now();
+    let marks = state.organize.lock().map_err(|e| e.to_string())?.clone();
+    let titles = titles_with_names(&cache, &marks);
+    let mut d = stats::build(cache.requests(), &titles, &cache.meta(), &cache.agents(), &live, &now);
+    d.limits = cache.limits(now.timestamp());
+    if let Ok(snap) = std::fs::read_to_string(&state.claude_limits_path) {
+        d.limits.extend(limits::claude(&snap, now.timestamp()));
+    }
+    let allowance = state.settings.lock().ok().and_then(|s| s.limits.copilot_allowance());
+    if let Some(l) = allowance.and_then(|a| limits::copilot(cache.requests(), a, now.timestamp())) {
+        d.limits.push(l);
+    }
+    d.sound_enabled = state.settings.lock().map(|s| s.sound.enabled).unwrap_or(true);
+    d.unchecked = state.unchecked.lock().map(|u| u.iter().cloned().collect()).unwrap_or_default();
+    d.replies = state.replies.views();
+    if let Ok(ap) = state.approvals.lock() {
+        d.approvals = stats::approval_views(&ap, &titles);
+    }
+    d.sources = state
+        .roots
+        .iter()
+        .map(|(dir, p)| stats::SourceView { provider: *p, label: p.label(), path: dir.to_string_lossy().into_owned(), found: dir.is_dir() })
+        .collect();
+    let background = cache.background(now.timestamp());
+    let muted = state.mutes.lock().map_err(|e| e.to_string())?;
+    for v in &mut d.sessions {
+        v.background = background.get(v.id.as_str()).copied().unwrap_or(0);
+        v.has_terminal = v.entrypoint == "cli" && live.get(&v.id).is_some_and(|l| l.terminal.is_some());
+        v.muted = [("session", &v.id), ("project", &v.project)]
+            .into_iter()
+            .find(|(kind, name)| mutes::active(&muted, &format!("{kind}:{name}"), now.timestamp()))
+            .map(|(kind, _)| kind);
+    }
+    Ok(d)
+}
+
+/// Is this alert about something the user muted? The hook names the folder it is in now, the board
+/// the folder the session started in: either one counts.
+fn is_muted(state: &AppState, alert: &events::Alert) -> bool {
+    let started_in = state
+        .cache
+        .lock()
+        .ok()
+        .and_then(|c| c.meta().get(alert.session.as_str()).map(|m| logs::project_name(&m.cwd)))
+        .unwrap_or_default();
+    let keys = [format!("session:{}", alert.session), format!("project:{}", alert.project), format!("project:{started_in}")];
+    state.mutes.lock().is_ok_and(|m| keys.iter().any(|k| mutes::active(&m, k, Timestamp::now())))
+}
+
+/// Mutes (`minutes` 0 = until unmuted) or unmutes (`minutes` null) a session or project.
+#[tauri::command]
+fn set_mute(state: TauriState<'_, AppState>, key: String, minutes: Option<u32>) -> Result<(), String> {
+    let mut m = state.mutes.lock().map_err(|e| e.to_string())?;
+    mutes::set(&mut m, key, minutes, Timestamp::now())?;
+    write_atomic(&state.mutes_path, &serde_json::to_string(&*m).map_err(|e| e.to_string())?)
+}
+
+/// Files a Claude session's edit tools touched, sub-agents included. Folder paths are shortened to
+/// the project. The id only selects among files AgentPulse already knows.
+#[tauri::command]
+async fn session_changes(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    blocking(app, move |state| {
+        let (mut files, cwd) = {
+            let cache = state.cache.lock().map_err(|e| e.to_string())?;
+            let cwd = cache.meta().get(id.as_str()).map(|m| m.cwd.clone()).unwrap_or_default();
+            (cache.subagent_files(&id), cwd)
+        };
+        let main = session_files(state)?.remove(&id).unwrap_or_default();
+        files.splice(0..0, main.into_iter().filter(|(_, p)| *p == Provider::Claude).map(|(f, _)| f));
+        let shorten = |p: String| match p.strip_prefix(&cwd).filter(|_| !cwd.is_empty()) {
+            Some(rest) if rest.starts_with(['/', '\\']) => rest[1..].to_string(),
+            _ => p,
+        };
+        Ok(transcript::changed_files(&files).into_iter().map(shorten).collect())
+    })
+    .await
+}
+
+/// Brings up where a session lives. Terminal sessions: their window, if the hook recorded it.
+fn focus(state: &AppState, id: &str) -> Result<(), String> {
+    let m = state.cache.lock().map_err(|e| e.to_string())?.meta().get(id).map(|m| (*m).clone()).ok_or("Unknown session.")?;
+    mark_checked(state, id);
+    if m.entrypoint == copilot::VISUAL_STUDIO {
+        return actions::focus_visual_studio(&m.cwd);
+    }
+    let terminal = state.live.lock().map_err(|e| e.to_string())?.get(id).and_then(|l| l.terminal);
+    if let Some((window, pid)) = terminal.filter(|_| m.entrypoint == "cli") {
+        if actions::focus_terminal(window, pid).is_ok() {
+            return Ok(());
+        }
+    }
+    // Claude Code sessions that live in VS Code open their chat; the rest open their project.
+    let in_extension = m.provider == Provider::Claude && m.entrypoint.contains("vscode");
+    actions::open_in_vscode(id, &m.cwd, in_extension)
+}
+
+/// A desktop notification that opens its session when clicked (the dashboard if it can't).
+#[cfg(windows)]
+fn toast(app: &AppHandle, alert: &events::Alert) {
+    use tauri_winrt_notification::Toast;
+    // Dev builds aren't registered with Windows, so they borrow PowerShell's id (as the plugin does).
+    let id = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
+    let (handle, session) = (app.clone(), alert.session.clone());
+    let shown = Toast::new(&id)
+        .title(&alert.title)
+        .text1(&alert.body)
+        .sound(None) // we play our own chime
+        .on_activated(move |_| {
+            let (app, session) = (handle.clone(), session.clone());
+            std::thread::spawn(move || {
+                if session.is_empty() || focus(&app.state::<AppState>(), &session).is_err() {
+                    show_main(&app);
+                }
+            });
+            Ok(())
+        })
+        .show();
+    if let Err(e) = shown {
+        eprintln!("[agentpulse] notification failed: {e}");
+    }
+}
+
+#[cfg(not(windows))]
+fn toast(app: &AppHandle, alert: &events::Alert) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app.notification().builder().title(&alert.title).body(&alert.body).show();
 }
 
 /// Sessions with a log in the history window, with the agents' own titles.
@@ -785,7 +942,7 @@ fn spawn_monitor(app: AppHandle) {
                     for (kind, id, s) in stats::log_alerts(b, &logs) {
                         let (what, body) = match kind {
                             AlertKind::Done => ("finished", "Task complete."),
-                            AlertKind::NeedsYou => ("needs you", "Waiting for your approval."),
+                            _ => ("needs you", "Waiting for your approval."),
                         };
                         let title = format!("{} {what}: {}", s.provider.label(), s.project);
                         on_alert(&app, &events::Alert { kind, project: s.project.clone(), title, body: body.into(), session: id.to_string(), took_secs: None });
@@ -860,6 +1017,8 @@ pub fn run() {
             search_conversations,
             handoff,
             set_marks,
+            set_mute,
+            session_changes,
             delete_saved_copies,
             toggle_widget,
             open_dashboard,
@@ -891,7 +1050,10 @@ pub fn run() {
                 }
             }
             let widget_flag = data.join("widget-visible");
+            let mutes_path = data.join("mutes.json");
             app.manage(AppState {
+                mutes: Mutex::new(mutes::load(&mutes_path)),
+                mutes_path,
                 claude_dir: logs::claude_dir(&home),
                 roots: logs::roots(&home),
                 cache: Mutex::new(logs::LogCache::default()),
@@ -959,6 +1121,7 @@ pub fn run() {
             events::spawn_watcher(app.handle().clone(), events_file, live, approvals, on_alert);
             spawn_monitor(app.handle().clone());
             spawn_keeper(app.handle().clone());
+            spawn_alerter(app.handle().clone(), data.join("alerts-sent.json"));
             Ok(())
         })
         // Closing a window hides it; "Quit" in the tray menu exits.
@@ -1020,7 +1183,7 @@ mod tests {
     #[test]
     fn tray_status_counts_everything_that_runs() {
         let now = Timestamp::now();
-        let l = |state| events::Live { state, since: now, project: "p".into(), message: String::new() };
+        let l = |state| events::Live { state, since: now, project: "p".into(), message: String::new(), terminal: None };
         let live = HashMap::from([("a".to_string(), l(State::NeedsYou)), ("gone".to_string(), l(State::Ended))]);
         let logs = HashMap::from([("cx".to_string(), stats::LogState { state: "working", provider: Provider::Codex, project: "p".into() })]);
         let (color, tip, badge) = tray_status(&live, &logs, &["s".into(), "gone".into()], 2);

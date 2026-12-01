@@ -42,6 +42,10 @@ export type Session = {
   agents: Agent[];
   agents_running: number;
   agents_total: number;
+  /** Background commands still running. */
+  background: number;
+  has_terminal: boolean;
+  muted: "session" | "project" | null;
 };
 export type Reply = {
   session_id: string;
@@ -115,6 +119,9 @@ export const readSession = (id: string) => invoke<{ messages: Message[]; hidden:
 export const searchConversations = (query: string) => invoke<{ id: string; snippet: string }[]>("search_conversations", { query });
 export const handoff = (id: string) => invoke<string>("handoff", { id });
 export const setMarks = (id: string, marks: Marks) => invoke<Marks>("set_marks", { id, marks });
+/** key: "session:<id>" or "project:<name>". minutes: 0 = until unmuted, null = unmute. */
+export const setMute = (key: string, minutes: number | null) => invoke("set_mute", { key, minutes });
+export const sessionChanges = (id: string) => invoke<string[]>("session_changes", { id });
 export const deleteSavedCopies = () => invoke<number>("delete_saved_copies");
 
 export type HookStatus = {
@@ -199,13 +206,26 @@ export type PushSettings = {
   on_done: boolean;
   on_needs_you: boolean;
   include_details: boolean;
+  include_reply: boolean;
 };
 export type ApprovalSettings = { enabled: boolean; wait_seconds: number };
 export type SoundSettings = { enabled: boolean; on_done: boolean; on_needs_you: boolean };
 export type CopilotPlan = "" | "pro" | "pro_plus" | "max" | "custom";
 export type LimitSettings = { copilot_plan: CopilotPlan; copilot_custom_credits: number };
 export type HistorySettings = { keep: boolean };
-export type Settings = { push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings; history: HistorySettings };
+export type AlertSettings = {
+  stuck_minutes: number;
+  daily_budget: number;
+  monthly_budget: number;
+  project_budget: number;
+  limit_percent: number;
+  weekly_digest: boolean;
+  quiet_enabled: boolean;
+  quiet_from: string;
+  quiet_to: string;
+  quiet_allow_needs_you: boolean;
+};
+export type Settings = { alerts: AlertSettings; push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings; history: HistorySettings };
 export const decidePermission = (requestId: string, allow: boolean, reason: string) =>
   invoke("decide_permission", { requestId, allow, reason });
 export const getSettings = () => invoke<Settings>("get_settings");

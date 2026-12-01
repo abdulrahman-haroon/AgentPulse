@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { focusSession, handoff, openSession, readSession, searchConversations, sessionHistory, setMarks, type Marks, type Message, type SessionRow } from "../api";
+import { focusSession, handoff, openSession, readSession, searchConversations, sessionChanges, sessionHistory, setMarks, type Marks, type Message, type SessionRow } from "../api";
 import { duration, money, tokens } from "../format";
 import { SearchIcon } from "../components/Icons";
 import { ProviderTag, providerName } from "../components/Agents";
@@ -27,7 +27,7 @@ function Highlight({ text, words }: { text: string; words: string[] }) {
   return <>{parts}</>;
 }
 
-type Panel = "read" | "edit" | "handoff";
+type Panel = "read" | "edit" | "handoff" | "files";
 
 function ReadPanel({ id, words }: { id: string; words: string[] }) {
   const [data, setData] = useState<{ messages: Message[]; hidden: number } | null>(null);
@@ -147,15 +147,32 @@ function Row({ s, words, snippet, onMarks }: { s: SessionRow; words: string[]; s
         {tab("edit", "Name, tags, notes")}
         {tab("read", "Read")}
         {tab("handoff", "Handoff")}
+        {s.provider === "claude" && !s.saved && tab("files", "Files changed")}
       </div>
       {panel && (
         <div className="panel">
           {panel === "read" && <ReadPanel id={s.id} words={words} />}
           {panel === "edit" && <EditPanel s={s} onSaved={(m) => { onMarks(m); setPanel(null); }} />}
           {panel === "handoff" && <HandoffPanel id={s.id} />}
+          {panel === "files" && <FilesPanel id={s.id} />}
         </div>
       )}
     </li>
+  );
+}
+
+function FilesPanel({ id }: { id: string }) {
+  const [files, setFiles] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { sessionChanges(id).then(setFiles).catch((e) => setError(String(e))); }, [id]);
+  if (error) return <p className="reply-error" role="alert">{error}</p>;
+  if (!files) return <div className="loading"><span className="loading-bar" /></div>;
+  if (files.length === 0) return <p className="muted">No files edited with Claude's edit tools. Changes made by shell commands aren't tracked.</p>;
+  return (
+    <>
+      <p className="muted">{files.length} file{files.length === 1 ? "" : "s"} Claude's edit tools touched or tried to. Shell commands aren't tracked.</p>
+      <ul className="changed">{files.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
+    </>
   );
 }
 

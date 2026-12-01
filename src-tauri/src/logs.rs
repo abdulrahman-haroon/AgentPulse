@@ -137,6 +137,9 @@ pub struct FileData {
     pub(crate) model: Option<String>,
     /// Codex's running token total, so repeated snapshots aren't counted twice.
     pub(crate) total: u64,
+    /// Background command id → (session, started).
+    pub(crate) shells: HashMap<String, (String, Timestamp)>,
+    pub(crate) shells_done: HashSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -196,8 +199,33 @@ pub fn project_name(cwd: &str) -> String {
 }
 
 impl FileData {
+    /// Claude's background commands: started (tool result), then finished (queued notification)
+    /// or stopped (TaskStop). Log text that merely quotes these doesn't have the same shape.
+    fn ingest_background(&mut self, line: &str, fallback_session: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return };
+        if v["isSidechain"] == true {
+            return;
+        }
+        let result = &v["toolUseResult"];
+        if let (Some("user"), Some(id)) = (v["type"].as_str(), result["backgroundTaskId"].as_str()) {
+            let Some(at) = v["timestamp"].as_str().and_then(|t| t.parse::<Timestamp>().ok()) else { return };
+            let session = v["sessionId"].as_str().unwrap_or(fallback_session);
+            self.shells.insert(id.to_string(), (session.to_string(), at));
+        } else if let (Some("user"), Some(id)) = (v["type"].as_str(), result["task_id"].as_str()) {
+            self.shells_done.insert(id.to_string());
+        } else if v["type"] == "queue-operation" {
+            let Some(text) = v["content"].as_str().filter(|t| t.starts_with("<task-notification>") && t.contains("<status>")) else { return };
+            if let Some(id) = text.split_once("<task-id>").and_then(|(_, rest)| rest.split_once("</task-id>")) {
+                self.shells_done.insert(id.0.to_string());
+            }
+        }
+    }
+
     /// Adds one log line. `fallback_session` is the file stem, used when a line has no sessionId.
     pub fn ingest(&mut self, line: &str, fallback_session: &str) {
+        if ["\"backgroundTaskId\"", "<task-notification>", "\"task_id\""].iter().any(|k| line.contains(k)) {
+            self.ingest_background(line, fallback_session);
+        }
         // Cheap skip: most lines are large records with no usage, title or prompt summary.
         if !line.contains("\"usage\"") && !line.contains("\"ai-title\"") && !line.contains("\"last-prompt\"") {
             return;
@@ -448,6 +476,29 @@ impl LogCache {
         out
     }
 
+    /// Background commands per session still running. One that never reported back (Claude was
+    /// closed) stops counting after 8 hours.
+    pub fn background(&self, now: Timestamp) -> HashMap<&str, usize> {
+        let done: HashSet<&String> = self.files.values().flat_map(|f| &f.data.shells_done).collect();
+        let open: HashMap<&String, &str> = self
+            .files
+            .values()
+            .flat_map(|f| &f.data.shells)
+            .filter(|(id, (_, at))| !done.contains(id) && now.duration_since(*at) < jiff::SignedDuration::from_hours(8))
+            .map(|(id, (session, _))| (id, session.as_str()))
+            .collect();
+        let mut out = HashMap::new();
+        for session in open.into_values() {
+            *out.entry(session).or_insert(0) += 1;
+        }
+        out
+    }
+
+    /// Sub-agent transcripts of one session (they edit files too).
+    pub fn subagent_files(&self, session: &str) -> Vec<PathBuf> {
+        self.files.keys().filter(|p| claude_subagent(p).is_some_and(|(_, parent)| parent == session)).cloned().collect()
+    }
+
     pub fn agents(&self) -> Vec<&SubAgent> {
         self.files.values().flat_map(|f| f.data.agents.values()).collect()
     }
@@ -549,6 +600,22 @@ pub mod tests {
     }
 
     const TS: &str = "2026-06-15T12:00:00.000Z";
+
+    #[test]
+    fn background_commands_run_until_they_report_back() {
+        let start = |id: &str| format!(r#"{{"type":"user","sessionId":"s","timestamp":"2026-06-16T11:00:00Z","toolUseResult":{{"backgroundTaskId":"{id}"}}}}"#);
+        let done = r#"{"type":"queue-operation","content":"<task-notification>\n<task-id>a</task-id>\n<status>completed</status>"}"#;
+        let stopped = r#"{"type":"user","toolUseResult":{"task_id":"b"}}"#;
+        let quoted = r#"{"type":"user","message":{"content":"\"backgroundTaskId\" <task-notification>"}}"#;
+        let mut cache = LogCache::default();
+        let mut data = FileData::default();
+        for line in [start("a"), start("b"), start("c"), done.into(), stopped.into(), quoted.into()] {
+            data.ingest(&line, "s");
+        }
+        cache.files.insert(PathBuf::from("s.jsonl"), CachedFile { offset: 0, data });
+        assert_eq!(cache.background("2026-06-16T12:00:00Z".parse().unwrap()).get("s"), Some(&1));
+        assert!(cache.background("2026-06-17T12:00:00Z".parse().unwrap()).is_empty());
+    }
 
     #[test]
     fn dedupes_streamed_copies_keeping_the_complete_one() {

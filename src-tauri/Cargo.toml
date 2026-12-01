@@ -34,6 +34,11 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # Dates/times; local-timezone day boundaries for "today" stats (handles DST correctly).
 jiff = "1"
 
+# Already in the build via the notification plugin; used directly because the plugin can't tell
+# us a toast was clicked.
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
+
 # Dependencies (serde_json does the heavy log parsing) are optimized even in dev builds,
 # so the first parse of a large log history isn't painfully slow while developing.
 [profile.dev.package."*"]

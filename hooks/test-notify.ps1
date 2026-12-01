@@ -73,6 +73,11 @@ try {
     $r = Invoke-Hook
     Assert 'broken settings: no output' ($r.out -eq '' -and $r.code -eq 0) $r.out
 
+    $env:LOCALAPPDATA = $root
+    $out = '{"hook_event_name":"SessionStart","session_id":"s2","cwd":"C:\\code\\demo"}' | powershell -NoProfile -ExecutionPolicy Bypass -File $script
+    $ev = Get-Content (Join-Path $data 'events.jsonl') | Select-Object -Last 1 | ConvertFrom-Json
+    Assert 'session start: recorded, nothing printed' (-not $out -and $ev.event -eq 'SessionStart' -and $ev.session_id -eq 's2') "$out $($ev | ConvertTo-Json -Compress)"
+
     $left = @(Get-ChildItem (Join-Path $data 'decisions')).Count
     Assert 'no leftover answer files' ($left -eq 0) "$left left"
 } finally {

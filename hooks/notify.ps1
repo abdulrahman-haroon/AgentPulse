@@ -22,6 +22,20 @@ function Add-AgentPulseEvent([System.Collections.IDictionary]$fields) {
     [IO.File]::AppendAllText((Join-Path $dir 'events.jsonl'), $line + "`n", [Text.UTF8Encoding]::new($false))
 }
 
+# The window of the terminal this session runs in: the nearest parent process that has one.
+# Only two numbers leave this function. Explorer means we walked past the terminal.
+function Get-TerminalWindow {
+    $id = $PID
+    for ($i = 0; $i -lt 8; $i++) {
+        $parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -Property ParentProcessId).ParentProcessId
+        if (-not $parent) { break }
+        $p = Get-Process -Id $parent -ErrorAction SilentlyContinue
+        if (-not $p -or $p.ProcessName -eq 'explorer') { break }
+        if ($p.MainWindowHandle -ne 0) { return @{ window = [long]$p.MainWindowHandle; pid = [int]$p.Id } }
+        $id = $parent
+    }
+}
+
 function Test-AgentPulseRunning { [bool](Get-Process -Name 'AgentPulse' -ErrorAction SilentlyContinue) }
 
 try {
@@ -77,10 +91,18 @@ try {
         exit 0
     }
 
-    Add-AgentPulseEvent ([ordered]@{
+    $fields = [ordered]@{
         event = [string]$evt.hook_event_name; session_id = [string]$evt.session_id; project = $project
         message = [string]$evt.message; notification_type = [string]$evt.notification_type
-    })
+    }
+    # Once per session: walking the process tree costs a few hundred ms.
+    if ($evt.hook_event_name -eq 'SessionStart') {
+        try {
+            $term = Get-TerminalWindow
+            if ($term) { $fields['term_window'] = $term.window; $fields['term_pid'] = $term.pid }
+        } catch { }
+    }
+    Add-AgentPulseEvent $fields
 
     if (Test-AgentPulseRunning) { exit 0 }
 

@@ -19,7 +19,7 @@ fn notes(kind: AlertKind) -> &'static [(f32, f32)] {
         // C5 → A4, falling: settled, "all done".
         AlertKind::Done => &[(523.25, 0.0), (440.0, 0.26)],
         // A4 → D5, rising: a gentle "your turn".
-        AlertKind::NeedsYou => &[(440.0, 0.0), (587.33, 0.24)],
+        AlertKind::NeedsYou | AlertKind::Notice => &[(440.0, 0.0), (587.33, 0.24)],
     }
 }
 
@@ -75,7 +75,7 @@ pub fn play(kind: AlertKind) {
     static NEEDS_YOU: OnceLock<Vec<u8>> = OnceLock::new();
     let buf = match kind {
         AlertKind::Done => DONE.get_or_init(|| wav(kind)),
-        AlertKind::NeedsYou => NEEDS_YOU.get_or_init(|| wav(kind)),
+        AlertKind::NeedsYou | AlertKind::Notice => NEEDS_YOU.get_or_init(|| wav(kind)),
     };
     #[link(name = "winmm")]
     unsafe extern "system" {

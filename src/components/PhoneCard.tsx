@@ -1,13 +1,32 @@
 import { useState } from "react";
+import qrcode from "qrcode-generator";
 import { randomTopic, testPush, type PushSettings } from "../api";
 
 type Props = { push: PushSettings; save: (push: PushSettings) => Promise<void>; hooksConnected: boolean };
+
+/** Drawn as one SVG path (no HTML injection). Always dark on white, with the quiet zone. */
+function QrCode({ text }: { text: string }) {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  return (
+    <svg className="qr" viewBox={`-4 -4 ${n + 8} ${n + 8}`} role="img" aria-label="QR code of your ntfy topic address" shapeRendering="crispEdges">
+      <rect x={-4} y={-4} width={n + 8} height={n + 8} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
 
 export function PhoneCard({ push: p, save, hooksConnected }: Props) {
   const [server, setServer] = useState(p.server);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  // Hidden until asked: whoever photographs it can read your alerts.
+  const [showQr, setShowQr] = useState(false);
 
   // Every change is validated and saved by the backend; on error the old settings stay.
   const update = async (patch: Partial<PushSettings>) => {
@@ -60,8 +79,15 @@ export function PhoneCard({ push: p, save, hooksConnected }: Props) {
               <span className="topic">
                 <code>{p.topic}</code>
                 <button className="ghost" onClick={copy}>Copy</button>
+                <button className="ghost" aria-expanded={showQr} onClick={() => setShowQr(!showQr)}>{showQr ? "Hide QR" : "QR code"}</button>
                 <button className="ghost" title="Anyone who knows the old topic stops receiving alerts" onClick={() => update({ topic: randomTopic() })}>New topic</button>
               </span>
+              {showQr && (
+                <>
+                  <QrCode text={`${p.server.replace(/\/+$/, "")}/${p.topic}`} />
+                  <span className="muted small">Scan with your phone's camera to open the topic, then subscribe.</span>
+                </>
+              )}
             </li>
             <li><button className="ghost" disabled={testing} onClick={test}>{testing ? "Sending…" : "Send a test notification"}</button></li>
           </ol>
@@ -72,6 +98,10 @@ export function PhoneCard({ push: p, save, hooksConnected }: Props) {
             <label className="check-row">
               <input type="checkbox" checked={p.include_details} onChange={(e) => update({ include_details: e.target.checked })} />
               Include details: project, session title, what you asked or the agent's question, how long it worked, cost and model. Otherwise messages only say which app finished or needs you, so nothing about your work leaves this computer.
+            </label>
+            <label className="check-row">
+              <input type="checkbox" checked={p.include_reply} onChange={(e) => update({ include_reply: e.target.checked })} />
+              Include how it ended: the last 300 characters of the agent's final message on "finished" alerts. This is conversation text and can contain code or file paths; it goes through the ntfy server above.
             </label>
           </div>
 

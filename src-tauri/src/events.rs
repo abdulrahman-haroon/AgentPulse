@@ -31,6 +31,8 @@ pub struct Live {
     pub since: Timestamp,
     pub project: String,
     pub message: String,
+    /// (window handle, process id) of the terminal it started in, from the SessionStart hook.
+    pub terminal: Option<(i64, u32)>,
 }
 
 pub type LiveStore = Arc<Mutex<HashMap<String, Live>>>;
@@ -63,6 +65,9 @@ pub struct HookEvent {
     pub session_id: String,
     pub notification_type: String,
     pub ts: String,
+    // SessionStart only
+    pub term_window: i64,
+    pub term_pid: u32,
     // PermissionRequest / PermissionResolved / PermissionTimeout
     pub request_id: String,
     pub tool_name: String,
@@ -134,6 +139,8 @@ pub fn apply_approval(map: &mut HashMap<String, Approval>, e: &HookEvent, now: T
 pub enum AlertKind {
     Done,
     NeedsYou,
+    /// AgentPulse's own alerts: stuck session, budget, plan limit, weekly digest.
+    Notice,
 }
 
 /// Something worth telling the user about (desktop notification, maybe phone push).
@@ -155,6 +162,8 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
     let project = clean(if e.project.is_empty() { "Claude Code" } else { &e.project });
     let message = clean(&e.message);
     let prev = store.get(&e.session_id).map(|l| l.state);
+    // Later events don't repeat it.
+    let terminal = Some((e.term_window, e.term_pid)).filter(|(w, p)| *w > 0 && *p > 0).or_else(|| store.get(&e.session_id).and_then(|l| l.terminal));
     let alert = |kind, title: String, body: String| Some(Alert { kind, project: project.clone(), title, body, session: e.session_id.clone(), took_secs: None });
     // Working since → now: how long the task that just finished ran.
     let took = store.get(&e.session_id).filter(|l| l.state == State::Working).map(|l| since.duration_since(l.since).as_secs()).filter(|s| *s >= 0);
@@ -175,7 +184,7 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
             let live_msg = format!("Wants to use {tool}");
             let a = alert(AlertKind::NeedsYou, format!("Approval needed: {project}"), body);
             if !e.session_id.is_empty() {
-                store.insert(e.session_id.clone(), Live { state: State::NeedsYou, since, project, message: live_msg });
+                store.insert(e.session_id.clone(), Live { state: State::NeedsYou, since, project, message: live_msg, terminal });
             }
             return a;
         }
@@ -186,7 +195,7 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
         _ => return None,
     };
     if !e.session_id.is_empty() {
-        store.insert(e.session_id.clone(), Live { state, since, project, message });
+        store.insert(e.session_id.clone(), Live { state, since, project, message, terminal });
     }
     store.retain(|_, l| now.duration_since(l.since) < SignedDuration::from_hours(24));
     alert
@@ -292,6 +301,15 @@ mod tests {
 
     fn ev(event: &str, session: &str) -> HookEvent {
         HookEvent { event: event.into(), session_id: session.into(), project: "demo".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn terminal_window_survives_later_events() {
+        let mut store = HashMap::new();
+        let start = HookEvent { term_window: 42, term_pid: 7, ..ev("SessionStart", "t") };
+        apply(&mut store, &start, Timestamp::now());
+        apply(&mut store, &ev("UserPromptSubmit", "t"), Timestamp::now());
+        assert_eq!(store["t"].terminal, Some((42, 7)));
     }
 
     #[test]

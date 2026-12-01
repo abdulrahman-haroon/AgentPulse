@@ -11,6 +11,8 @@ pub fn wanted(p: &PushSettings, a: &Alert) -> bool {
         && match a.kind {
             AlertKind::Done => p.on_done,
             AlertKind::NeedsYou => p.on_needs_you,
+            // Each of these is its own opt-in under Alerts.
+            AlertKind::Notice => true,
         }
 }
 
@@ -24,6 +26,19 @@ pub struct Details {
     pub model: String,
     /// Session cost so far, when the agent is billed per token.
     pub cost: Option<f64>,
+    /// The agent's last message; filled only when `include_reply` is on.
+    pub last_reply: String,
+}
+
+const MAX_REPLY_CHARS: usize = 300;
+
+/// The end of a message (what it finished on), on one line.
+fn ending(s: &str) -> String {
+    let flat = crate::logs::one_line(s, usize::MAX);
+    match flat.chars().count().checked_sub(MAX_REPLY_CHARS) {
+        Some(skip) if skip > 0 => format!("…{}", flat.chars().skip(skip).collect::<String>()),
+        _ => flat,
+    }
 }
 
 /// "45s", "12m", "1h 5m"
@@ -40,7 +55,13 @@ fn took(secs: i64) -> String {
 pub fn payload(p: &PushSettings, a: &Alert, d: &Details) -> Value {
     let agent = if d.agent.is_empty() { "Claude Code" } else { &d.agent };
     let done = a.kind == AlertKind::Done;
-    let (title, message) = if !p.include_details {
+    let (title, mut message) = if a.kind == AlertKind::Notice {
+        if p.include_details {
+            (a.title.clone(), a.body.clone())
+        } else {
+            ("AgentPulse notice".to_string(), "A budget, limit, stuck or digest alert. Open AgentPulse for details.".to_string())
+        }
+    } else if !p.include_details {
         let title = format!("{agent} {}", if done { "finished" } else { "needs you" });
         let message = if done { "A task is done. Open AgentPulse for details." } else { "A session is waiting for your answer." };
         (title, message.to_string())
@@ -70,11 +91,18 @@ pub fn payload(p: &PushSettings, a: &Alert, d: &Details) -> Value {
         }
         (title, if lines.is_empty() { "—".to_string() } else { lines.join("\n") })
     };
+    if p.include_reply && done && !d.last_reply.is_empty() {
+        message = format!("{message}\nEnded with: {}", ending(&d.last_reply));
+    }
     json!({
         "topic": p.topic,
         "title": title,
         "message": message,
-        "tags": [if a.kind == AlertKind::Done { "white_check_mark" } else { "raising_hand" }],
+        "tags": [match a.kind {
+            AlertKind::Done => "white_check_mark",
+            AlertKind::NeedsYou => "raising_hand",
+            AlertKind::Notice => "bell",
+        }],
         "priority": if a.kind == AlertKind::NeedsYou { 4 } else { 3 },
     })
 }
@@ -118,13 +146,14 @@ mod tests {
             last_prompt: "secret prompt".into(),
             model: "claude-opus-5-5".into(),
             cost: Some(2.784),
+            last_reply: "secret reply".into(),
         }
     }
 
     #[test]
     fn generic_by_default_never_leaks_project_or_question() {
         let body = payload(&settings(false), &alert(AlertKind::NeedsYou), &details()).to_string();
-        for secret in ["secret-project", "rm -rf", "Secret title", "secret prompt", "opus", "2.78"] {
+        for secret in ["secret-project", "rm -rf", "Secret title", "secret prompt", "secret reply", "opus", "2.78"] {
             assert!(!body.contains(secret), "{secret} leaked: {body}");
         }
         assert!(body.contains("\"priority\":4"));
@@ -144,6 +173,28 @@ mod tests {
         assert_eq!(payload(&settings(true), &done, &Details::default())["message"], "Worked 12m");
         assert_eq!(took(45), "45s");
         assert_eq!(took(3_900), "1h 5m");
+    }
+
+    #[test]
+    fn reply_has_its_own_opt_in() {
+        let done = alert(AlertKind::Done);
+        assert!(!payload(&settings(true), &done, &details()).to_string().contains("secret reply"));
+        let mut s = settings(false);
+        s.include_reply = true;
+        let body = payload(&s, &done, &details());
+        assert_eq!(body["message"], "A task is done. Open AgentPulse for details.\nEnded with: secret reply");
+        assert!(!body.to_string().contains("secret-project"));
+        assert!(!payload(&s, &alert(AlertKind::NeedsYou), &details()).to_string().contains("secret reply"));
+        let long = format!("{}the end", "x ".repeat(400));
+        assert!(ending(&long).starts_with('\u{2026}') && ending(&long).ends_with("the end"));
+        assert_eq!(ending(&long).chars().count(), MAX_REPLY_CHARS + 1);
+    }
+
+    #[test]
+    fn notices_are_generic_unless_details() {
+        let a = alert(AlertKind::Notice);
+        assert!(!payload(&settings(false), &a, &details()).to_string().contains("secret-project"));
+        assert_eq!(payload(&settings(true), &a, &details())["message"], "Allow rm -rf build?");
     }
 
     /// Builds the real HTTPS client and fails fast against an unreachable address,

@@ -48,6 +48,13 @@ pub struct SessionView {
     pub agents_running: usize,
     /// Sub-agents active in the live window, including ones not listed.
     pub agents_total: usize,
+    // The rest is filled in by lib.rs.
+    /// Background commands still running.
+    pub background: usize,
+    /// Its terminal window is known and can be brought forward.
+    pub has_terminal: bool,
+    /// "session" or "project" while muted.
+    pub muted: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -253,7 +260,7 @@ fn ranked(map: HashMap<String, NameValue>, n: usize) -> Vec<NameValue> {
 }
 
 /// The same request can appear in several files (resumed sessions): keep one copy, the most complete.
-fn dedupe<'a>(requests: impl Iterator<Item = &'a Request>) -> Vec<&'a Request> {
+pub fn dedupe<'a>(requests: impl Iterator<Item = &'a Request>) -> Vec<&'a Request> {
     let mut unique: HashMap<&str, &Request> = HashMap::new();
     let mut all: Vec<&Request> = Vec::new();
     for r in requests {
@@ -510,6 +517,9 @@ pub fn build<'a>(
             agents,
             agents_running,
             agents_total,
+            background: 0,
+            has_terminal: false,
+            muted: None,
         });
     }
     let rank = |s: &str| match s {
@@ -556,7 +566,7 @@ mod tests {
     }
 
     fn live(state: State, since: Timestamp) -> Live {
-        Live { state, since, project: "demo".into(), message: "Allow Bash?".into() }
+        Live { state, since, project: "demo".into(), message: "Allow Bash?".into(), terminal: None }
     }
 
     #[test]

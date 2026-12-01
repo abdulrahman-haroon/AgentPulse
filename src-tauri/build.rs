@@ -23,6 +23,8 @@ fn main() {
         "search_conversations",
         "handoff",
         "set_marks",
+        "set_mute",
+        "session_changes",
         "delete_saved_copies",
         "toggle_widget",
         "open_dashboard",

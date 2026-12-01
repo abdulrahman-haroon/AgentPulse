@@ -23,6 +23,8 @@
     "allow-search-conversations",
     "allow-handoff",
     "allow-set-marks",
+    "allow-set-mute",
+    "allow-session-changes",
     "allow-delete-saved-copies",
     "allow-toggle-widget",
     "allow-open-session",
