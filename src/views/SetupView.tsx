@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   connectHooks, disconnectHooks, getAutostart, getSettings, saveSettings, setAutostart,
-  type HookStatus, type Settings, type Source, type UpdateInfo,
+  type HookStatus, type Settings, type Source,
 } from "../api";
 import { AlertIcon, CheckIcon } from "../components/Icons";
-import { UpdatesCard } from "../components/UpdatesCard";
 import { PhoneCard } from "../components/PhoneCard";
 import { ApprovalsSettingsCard } from "../components/ApprovalsSettingsCard";
 import { SoundCard } from "../components/SoundCard";
@@ -29,9 +28,9 @@ const WHAT: Record<string, string> = {
   StatusLine: "plan limits (5-hour, weekly); your own status line still shows",
 };
 
-type Props = { status: HookStatus | null; setStatus: (s: HookStatus) => void; recheck: () => void; update: UpdateInfo | null; sources: Source[] };
+type Props = { status: HookStatus | null; setStatus: (s: HookStatus) => void; recheck: () => void; sources: Source[] };
 
-export function SetupView({ status, setStatus, recheck, update, sources }: Props) {
+export function SetupView({ status, setStatus, recheck, sources }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -175,8 +174,6 @@ export function SetupView({ status, setStatus, recheck, update, sources }: Props
           <PhoneCard push={settings.push} save={(push) => savePart({ push })} hooksConnected={eventHooksConnected} />
         </>
       )}
-
-      <UpdatesCard initial={update} />
 
       <section className="card">
         <h2 className="card-title">Privacy</h2>

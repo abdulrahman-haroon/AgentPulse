@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
 import { money, since } from "./format";
-import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, SlidersIcon, SparkIcon } from "./components/Icons";
+import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
@@ -11,6 +11,7 @@ import { InsightsView } from "./views/InsightsView";
 import { HistoryView } from "./views/HistoryView";
 import { SetupView } from "./views/SetupView";
 import { RecapView } from "./views/RecapView";
+import { UpdatesCard } from "./components/UpdatesCard";
 
 const PAGES = [
   { id: "live", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
@@ -20,7 +21,8 @@ const PAGES = [
   { id: "insights", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
   { id: "recap", label: "Recap", icon: <CheckIcon size={18} />, subtitle: "What got done on a day, and how long it waited for you" },
   { id: "history", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
-  { id: "setup", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts, startup and updates" },
+  { id: "setup", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts and startup" },
+  { id: "updates", label: "Updates", icon: <RefreshIcon />, subtitle: "Your version of AgentPulse and new releases" },
 ] as const;
 type PageId = (typeof PAGES)[number]["id"];
 
@@ -76,7 +78,7 @@ export default function Dashboard() {
             {p.icon}
             <span className="nav-label">{p.label}</span>
             {p.id === "live" && needs > 0 && <span className="nav-count">{needs}</span>}
-            {p.id === "setup" && update?.available && <span className="nav-count nav-update" title={`Version ${update.available} available`}>1</span>}
+            {p.id === "updates" && update?.available && <span className="nav-count nav-update" title={`Version ${update.available} available`}>1</span>}
           </button>
         ))}
         <div className="sidebar-foot">
@@ -109,7 +111,9 @@ export default function Dashboard() {
 
         {error && <p className="callout callout-error" role="alert">Couldn't read usage: {error}</p>}
         {page === "setup" ? (
-          <SetupView status={hooks} setStatus={setHooks} recheck={recheck} update={update} sources={data?.sources ?? []} />
+          <SetupView status={hooks} setStatus={setHooks} recheck={recheck} sources={data?.sources ?? []} />
+        ) : page === "updates" ? (
+          <UpdatesCard initial={update} />
         ) : page === "sessions" ? (
           <SessionsView initialProject={project} initialQuery={query} />
         ) : page === "graph" ? (
