@@ -3,6 +3,7 @@
 //! out. Log text is untrusted: parsed as JSON only, shown by the UI as plain text.
 
 use crate::logs::{self, Provider};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -126,7 +127,7 @@ const MAX_CHANGED_FILES: usize = 500;
 
 /// Files Claude's edit tools were pointed at, in first-touched order (a refused edit is listed
 /// too). Paths only, never what was written.
-pub fn changed_files(files: &[PathBuf]) -> Vec<String> {
+pub fn changed_files(files: &[PathBuf], range: Option<(Timestamp, Timestamp)>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for path in files {
@@ -138,6 +139,10 @@ pub fn changed_files(files: &[PathBuf]) -> Vec<String> {
             }
             let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
             if v["type"] != "assistant" {
+                continue;
+            }
+            let at = || v["timestamp"].as_str().and_then(|t| t.parse::<Timestamp>().ok());
+            if range.is_some_and(|(from, to)| at().is_none_or(|t| t < from || t >= to)) {
                 continue;
             }
             for b in v["message"]["content"].as_array().into_iter().flatten() {
@@ -229,7 +234,10 @@ mod tests {
         let p = std::env::temp_dir().join(format!("agentpulse-changed-{}.jsonl", std::process::id()));
         let call = |tool: &str, path: &str| format!(r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","name":"{tool}","input":{{"file_path":"{path}","content":"secret"}}}}]}}}}"#);
         std::fs::write(&p, [call("Edit", "src/a.rs"), call("Read", "src/read.rs"), call("Write", "src/b.rs"), call("Edit", "src/a.rs")].join("\n")).unwrap();
-        assert_eq!(changed_files(std::slice::from_ref(&p)), ["src/a.rs", "src/b.rs"]);
+        assert_eq!(changed_files(std::slice::from_ref(&p), None), ["src/a.rs", "src/b.rs"]);
+        // these lines carry no time, so a time range leaves them out
+        let epoch = Timestamp::UNIX_EPOCH;
+        assert!(changed_files(std::slice::from_ref(&p), Some((epoch, Timestamp::now()))).is_empty());
         std::fs::remove_file(&p).unwrap();
     }
 

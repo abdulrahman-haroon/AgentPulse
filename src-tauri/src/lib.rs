@@ -10,6 +10,7 @@ mod logs;
 mod mutes;
 mod pricing;
 mod push;
+mod recap;
 mod settings;
 mod sound;
 mod stats;
@@ -389,20 +390,108 @@ fn set_mute(state: TauriState<'_, AppState>, key: String, minutes: Option<u32>) 
 #[tauri::command]
 async fn session_changes(app: AppHandle, id: String) -> Result<Vec<String>, String> {
     blocking(app, move |state| {
-        let (mut files, cwd) = {
-            let cache = state.cache.lock().map_err(|e| e.to_string())?;
-            let cwd = cache.meta().get(id.as_str()).map(|m| m.cwd.clone()).unwrap_or_default();
-            (cache.subagent_files(&id), cwd)
-        };
-        let main = session_files(state)?.remove(&id).unwrap_or_default();
-        files.splice(0..0, main.into_iter().filter(|(_, p)| *p == Provider::Claude).map(|(f, _)| f));
-        let shorten = |p: String| match p.strip_prefix(&cwd).filter(|_| !cwd.is_empty()) {
-            Some(rest) if rest.starts_with(['/', '\\']) => rest[1..].to_string(),
-            _ => p,
-        };
-        Ok(transcript::changed_files(&files).into_iter().map(shorten).collect())
+        let cwd = cwd_of(state, &id)?;
+        let files = edit_logs(state, &session_files(state)?, &id)?;
+        Ok(transcript::changed_files(&files, None).into_iter().map(|p| shorten(&cwd, p)).collect())
     })
     .await
+}
+
+/// The Claude log files whose edit tools belong to a session, sub-agents included.
+fn edit_logs(state: &AppState, all: &HashMap<String, Vec<(PathBuf, Provider)>>, id: &str) -> Result<Vec<PathBuf>, String> {
+    let mut files = state.cache.lock().map_err(|e| e.to_string())?.subagent_files(id);
+    files.splice(0..0, all.get(id).into_iter().flatten().filter(|(_, p)| *p == Provider::Claude).map(|(f, _)| f.clone()));
+    Ok(files)
+}
+
+fn cwd_of(state: &AppState, id: &str) -> Result<String, String> {
+    Ok(state.cache.lock().map_err(|e| e.to_string())?.meta().get(id).map(|m| m.cwd.clone()).unwrap_or_default())
+}
+
+/// Paths inside the session's folder are shown relative to it.
+fn shorten(cwd: &str, path: String) -> String {
+    match path.strip_prefix(cwd).filter(|_| !cwd.is_empty()) {
+        Some(rest) if rest.starts_with(['/', '\\']) => rest[1..].to_string(),
+        _ => path,
+    }
+}
+
+/// One day (local, "YYYY-MM-DD") per project, read from the logs on demand. Dashboard only.
+#[tauri::command]
+async fn day_recap(app: AppHandle, date: String) -> Result<recap::Recap, String> {
+    blocking(app, move |state| {
+        let day: jiff::civil::Date = date.parse().map_err(|_| "Not a date.")?;
+        let tz = ZonedDateTime::now().time_zone().clone();
+        let start = |d: jiff::civil::Date| d.to_zoned_datetime(tz.clone()).map(|z| z.timestamp()).map_err(|e| e.to_string());
+        let (from, to) = (start(day)?, start(day.tomorrow().map_err(|e| e.to_string())?)?);
+        let marks = state.organize.lock().map_err(|e| e.to_string())?.clone();
+        let mut sessions = {
+            let mut cache = state.cache.lock().map_err(|e| e.to_string())?;
+            refresh(state, &mut cache);
+            let titles = titles_with_names(&cache, &marks);
+            let mut sessions = recap::sessions(stats::dedupe(cache.requests()), from, to);
+            for s in sessions.values_mut() {
+                s.title = titles.get(s.id.as_str()).map_or("Untitled session", |t| t).to_string();
+            }
+            sessions
+        };
+        let all = session_files(state)?;
+        for s in sessions.values_mut() {
+            s.messages = all.get(&s.id).map(|f| transcript::read(f)).unwrap_or_default();
+            let cwd = cwd_of(state, &s.id)?;
+            let logs = edit_logs(state, &all, &s.id)?;
+            s.files = transcript::changed_files(&logs, Some((from, to))).into_iter().map(|p| shorten(&cwd, p)).collect();
+        }
+        Ok(recap::build(sessions.into_values(), from, to))
+    })
+    .await
+}
+
+/// Claude sessions active in the last two hours that edited the same file in that time.
+/// Dashboard only: file paths stay out of the widget and notifications.
+#[tauri::command]
+async fn edit_collisions(app: AppHandle) -> Result<Vec<recap::Collision>, String> {
+    blocking(app, |state| {
+        let now = Timestamp::now();
+        let from = now - SignedDuration::from_hours(2);
+        let active: Vec<String> = build_dashboard(state)?
+            .sessions
+            .into_iter()
+            .filter(|s| s.provider == Provider::Claude && s.state != "idle" && s.last_active.parse::<Timestamp>().is_ok_and(|t| t >= from))
+            .map(|s| s.id)
+            .collect();
+        if active.len() < 2 {
+            return Ok(vec![]);
+        }
+        let all = session_files(state)?;
+        let mut edits = Vec::new();
+        for id in active {
+            let logs = edit_logs(state, &all, &id)?;
+            edits.push((id, transcript::changed_files(&logs, Some((from, now + SignedDuration::from_mins(5))))));
+        }
+        let mut found = recap::collisions(&edits);
+        for c in &mut found {
+            let cwd = cwd_of(state, &c.sessions[0])?;
+            c.files = c.files.drain(..).map(|p| shorten(&cwd, p)).collect();
+        }
+        Ok(found)
+    })
+    .await
+}
+
+/// The jump hotkey and tray item: bring up the session that is waiting for you, if any.
+fn jump_to_waiting(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let Ok(d) = build_dashboard(&state) else { return };
+        let unchecked: HashSet<String> = d.unchecked.iter().cloned().collect();
+        if let Some(id) = stats::next_waiting(&d.sessions, &unchecked) {
+            if focus(&state, id).is_err() {
+                show_main(&app);
+            }
+        }
+    });
 }
 
 /// Brings up where a session lives. Terminal sessions: their window, if the hook recorded it.
@@ -772,6 +861,7 @@ const MINIMIZED_FLAG: &str = "--minimized";
 /// Shows/hides the floating widget from anywhere while AgentPulse runs (tray included).
 /// Four keys on purpose: shorter combos are taken by editors (Ctrl+Alt+P is "attach" in Visual Studio).
 const WIDGET_HOTKEY: &str = "Ctrl+Shift+Alt+P";
+const JUMP_HOTKEY: &str = "Ctrl+Shift+Alt+J";
 
 #[tauri::command]
 fn toggle_widget(app: AppHandle) {
@@ -942,7 +1032,7 @@ fn spawn_monitor(app: AppHandle) {
                     for (kind, id, s) in stats::log_alerts(b, &logs) {
                         let (what, body) = match kind {
                             AlertKind::Done => ("finished", "Task complete."),
-                            _ => ("needs you", "Waiting for your approval."),
+                            _ => ("needs you", "Waiting for your answer or approval."),
                         };
                         let title = format!("{} {what}: {}", s.provider.label(), s.project);
                         on_alert(&app, &events::Alert { kind, project: s.project.clone(), title, body: body.into(), session: id.to_string(), took_secs: None });
@@ -1019,6 +1109,8 @@ pub fn run() {
             set_marks,
             set_mute,
             session_changes,
+            day_recap,
+            edit_collisions,
             delete_saved_copies,
             toggle_widget,
             open_dashboard,
@@ -1097,8 +1189,21 @@ pub fn run() {
                 }
             };
             let widget = MenuItem::with_id(app, "widget", widget_label, true, None::<&str>)?;
+            let jump_key = app.global_shortcut().on_shortcut(JUMP_HOTKEY, |app, _, e| {
+                if e.state == ShortcutState::Pressed {
+                    jump_to_waiting(app);
+                }
+            });
+            let jump_label = match jump_key {
+                Ok(()) => format!("Jump to who is waiting ({JUMP_HOTKEY})"),
+                Err(e) => {
+                    eprintln!("[agentpulse] jump hotkey unavailable: {e}");
+                    "Jump to who is waiting".to_string()
+                }
+            };
+            let jump = MenuItem::with_id(app, "jump", jump_label, true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &widget, &jump, &quit])?;
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon(QUIET, false))
                 .tooltip("AgentPulse")
@@ -1107,6 +1212,7 @@ pub fn run() {
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show_main(app),
                     "widget" => toggle_widget(app.clone()),
+                    "jump" => jump_to_waiting(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })

@@ -620,3 +620,18 @@ button:disabled { opacity: 0.5; cursor: default; filter: none; }
 .session-actions button { white-space: nowrap; }
 .qr { display: block; width: 180px; height: 180px; margin: 10px 0 6px; border-radius: 8px; }
 .changed { margin: 8px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; overflow-wrap: anywhere; }
+
+/* Row actions sit over the cost, only while the row is hovered or focused. */
+.w-item { position: relative; }
+.w-actions { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 4px; padding: 1px 3px; background: var(--card); border-radius: 8px; opacity: 0; pointer-events: none; }
+.w-item:hover > .w-actions, .w-actions:focus-within { opacity: 1; pointer-events: auto; }
+.w-options { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--ink-2); }
+.w-options label { display: flex; align-items: center; gap: 6px; }
+.widget-fade { opacity: 0.45; transition: opacity 0.2s; }
+.widget-fade:hover, .widget-fade:focus-within { opacity: 1; }
+.recap-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.recap-list li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.recap-list li .muted { white-space: nowrap; }
+.recap-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A select is as wide as its longest option; the row only has room for the word. */
+select.mute { width: 62px; }

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { Dashboard } from "../api";
+import { useEffect, useState } from "react";
+import { editCollisions, type Collision, type Dashboard } from "../api";
 import { money } from "../format";
 import { SessionCard } from "../components/SessionCard";
 import { ApprovalCard } from "../components/ApprovalCard";
@@ -25,6 +25,15 @@ export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing
   const [waitingOnly, setWaitingOnly] = useState(false);
   const waiting = data.sessions.filter((s) => s.state === "needs_you" || s.state === "done");
   const shown = waitingOnly ? waiting : data.sessions;
+  // Reads the active sessions' logs, so far less often than the dashboard.
+  const [collisions, setCollisions] = useState<Collision[]>([]);
+  useEffect(() => {
+    const check = () => editCollisions().then(setCollisions).catch(() => {});
+    check();
+    const t = setInterval(check, 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const titleOf = (id: string) => data.sessions.find((s) => s.id === id)?.title ?? "another session";
   return (
     <>
       {data.approvals.length > 0 && (
@@ -32,6 +41,13 @@ export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing
           {data.approvals.map((a) => <ApprovalCard key={a.request_id} a={a} />)}
         </section>
       )}
+
+      {collisions.map((c) => (
+        <p key={c.sessions.join()} className="callout" role="status">
+          <strong>Same files in two sessions:</strong> “{titleOf(c.sessions[0])}” and “{titleOf(c.sessions[1])}” both edited{" "}
+          {c.files.slice(0, 3).join(", ")}{c.files.length > 3 ? ` and ${c.files.length - 3} more` : ""} in the last 2 hours.
+        </p>
+      ))}
 
       <section className="kpis" aria-label="Right now">
         <Kpi label="Need you" icon={<AlertIcon />} value={needs} tone={needs ? "needs" : undefined} note={needs ? "waiting on you" : "nothing waiting"} />

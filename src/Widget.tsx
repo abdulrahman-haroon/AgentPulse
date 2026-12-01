@@ -2,19 +2,23 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
 import { money, since, tokens } from "./format";
-import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, GraphIcon, ListIcon } from "./components/Icons";
+import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, GraphIcon, ListIcon, SlidersIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
 import { StatusDot } from "./components/StatusBadge";
 import { AgentList, providerName } from "./components/Agents";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { LimitBars } from "./components/Charts";
 import { Logo } from "./components/Logo";
+import { MuteControl } from "./components/SessionCard";
 
 const ROWS_PER_GROUP = 4;
 const COMPACT_KEY = "agentpulse.widgetCompact";
 const FOLDED_KEY = "agentpulse.widgetFolded";
 const WIDENED_KEY = "agentpulse.widgetWidened";
 const GRAPH_KEY = "agentpulse.widgetGraph";
+const SHRINK_KEY = "agentpulse.widgetAutoShrink";
+const FADE_KEY = "agentpulse.widgetFade";
+const DISMISSED_KEY = "agentpulse.widgetDismissed";
 const DEFAULT_WIDTH = 620; // same as the widget's width in tauri.conf.json
 const ORDER: Provider[] = ["claude", "copilot", "codex"];
 
@@ -83,11 +87,30 @@ export default function Widget() {
   const pending = data?.approvals.length ?? 0;
   useEffect(() => setFast(pending > 0), [pending]); // approvals count down: poll faster
 
+  // Dismissed rows stay hidden until the session does something new (its last activity moves).
+  const [dismissed, setDismissed] = useState<Record<string, string>>(() => load(DISMISSED_KEY, {}));
+  const isHidden = (s: Session) => s.state !== "needs_you" && dismissed[s.id] === s.last_active;
+  const sessions = (data?.sessions ?? []).filter((s) => !isHidden(s));
+  const hidden = (data?.sessions.length ?? 0) - sessions.length;
+  const hiddenIds = new Set((data?.sessions ?? []).filter(isHidden).map((s) => s.id));
+  const needs = data ? Math.max(data.needs_you, pending) : 0;
+  const unchecked = new Set((data?.unchecked ?? []).filter((id) => !hiddenIds.has(id)));
+  const quiet = !!data && needs + data.working + data.agents_running + unchecked.size === 0;
+
+  const [autoShrink, setAutoShrink] = useState(() => load(SHRINK_KEY, false));
+  const [fade, setFade] = useState(() => load(FADE_KEY, false));
+  const [options, setOptions] = useState(false);
+  // Opened by hand while auto-shrunk; forgotten once something happens.
+  const [peek, setPeek] = useState(false);
+  useEffect(() => { if (!quiet) setPeek(false); }, [quiet]);
+  const autoShrunk = autoShrink && quiet && !compact;
+  const shrunk = compact || (autoShrunk && !peek);
+
   // The window follows its content's height until the user drags it taller or shorter; that height
   // lasts until the app restarts, so Auto height is always the default (it also applies while
   // collapsed or while an approval must be fully visible). Width is the user's and is remembered.
   const [height, setHeight] = useState<number | null>(null);
-  const manual = height !== null && !compact && pending === 0;
+  const manual = height !== null && !shrunk && pending === 0;
   const wanted = useRef(height);
   wanted.current = height;
   const ours = useRef({ at: Date.now(), height: window.innerHeight }); // our own latest resize
@@ -120,12 +143,12 @@ export default function Widget() {
     const onResize = () => {
       const h = window.innerHeight;
       // Events right after our own resize, or at the height we asked for, aren't the user's.
-      if (compact || pending > 0 || Date.now() - ours.current.at < 600 || Math.abs(h - ours.current.height) <= 2) return;
+      if (shrunk || pending > 0 || Date.now() - ours.current.at < 600 || Math.abs(h - ours.current.height) <= 2) return;
       setHeight(h);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [compact, pending]);
+  }, [shrunk, pending]);
 
   // Older versions left a saved 340px window behind: widen it once, then the user's width wins.
   useEffect(() => {
@@ -158,6 +181,22 @@ export default function Widget() {
     setGraph(!graph);
     store(GRAPH_KEY, !graph);
     if (compact) toggleCompact();
+    setPeek(true);
+  };
+  const dismiss = (s: Session) => {
+    // Forget sessions that have left the board.
+    const known = new Set(data?.sessions.map((x) => x.id));
+    const next = { ...Object.fromEntries(Object.entries(dismissed).filter(([id]) => known.has(id))), [s.id]: s.last_active };
+    setDismissed(next);
+    store(DISMISSED_KEY, next);
+  };
+  const showHidden = () => {
+    setDismissed({});
+    store(DISMISSED_KEY, {});
+  };
+  const rowAction = (id: string, f: () => Promise<unknown>) => {
+    setFailed(null);
+    f().then(reload).catch((e) => setFailed({ id, error: String(e) }));
   };
   const toggleGroup = (p: Provider) => {
     const next = folded.includes(p) ? folded.filter((x) => x !== p) : [...folded, p];
@@ -173,10 +212,7 @@ export default function Widget() {
   const flipSound = () => data && setSound(!data.sound_enabled).then(reload).catch(() => {});
 
   const now = Date.now();
-  const needs = data ? Math.max(data.needs_you, pending) : 0;
-  const unchecked = new Set(data?.unchecked ?? []);
-  const quiet = !!data && needs + data.working + data.agents_running + unchecked.size === 0;
-  const groups = data ? groupByAgent(data) : [];
+  const groups = data ? groupByAgent({ ...data, sessions }) : [];
   // Same title in the same project: show the start time so they can be told apart.
   const seen = new Set<string>();
   const twins = new Set<string>();
@@ -186,7 +222,7 @@ export default function Widget() {
   }
 
   return (
-    <div className={`widget ${manual ? "widget-manual" : ""}`} ref={ref}>
+    <div className={`widget ${manual ? "widget-manual" : ""} ${fade && needs === 0 ? "widget-fade" : ""}`} ref={ref}>
       <header className="w-head" data-tauri-drag-region>
         <span className="w-logo" data-tauri-drag-region><Logo size={20} /></span>
         <span className="w-summary" data-tauri-drag-region aria-live="polite">
@@ -206,8 +242,8 @@ export default function Widget() {
         <button className="w-btn" aria-label={graph ? "Show the list" : "Show the graph"} title={graph ? "Show the list" : "Show the graph"} onClick={toggleGraph}>
           {graph ? <ListIcon size={14} /> : <GraphIcon size={14} />}
         </button>
-        <button className="w-btn" aria-label={compact ? "Show sessions" : "Hide sessions"} title={compact ? "Show sessions" : "Hide sessions"} onClick={toggleCompact}>
-          <ChevronIcon up={!compact} />
+        <button className="w-btn" aria-label={shrunk ? "Show sessions" : "Hide sessions"} title={shrunk ? "Show sessions" : "Hide sessions"} onClick={() => (autoShrunk ? setPeek(!peek) : toggleCompact())}>
+          <ChevronIcon up={!shrunk} />
         </button>
         <button className="w-btn" aria-label="Open dashboard" title="Open dashboard" onClick={() => openDashboard()}>
           <ExternalIcon />
@@ -220,14 +256,14 @@ export default function Widget() {
       {/* Approvals are urgent: shown even when collapsed. */}
       {data?.approvals.map((a) => <ApprovalCard key={a.request_id} a={a} compact />)}
 
-      {!compact && data && graph && (
+      {!shrunk && data && graph && (
         <div className="w-graph">
           {failed && <p className="w-err" role="alert">{failed.error}</p>}
           <Graph sessions={groups.flatMap((g) => g.sessions)} onSession={reveal} />
         </div>
       )}
 
-      {!compact && data && !graph && (
+      {!shrunk && data && !graph && (
         <div className="w-body" ref={body}>
           {groups.length === 0 ? (
             <p className="w-empty">No active sessions in the last 8 hours.</p>
@@ -252,7 +288,7 @@ export default function Widget() {
                       {g.limits.length > 0 && <LimitBars limits={g.limits} now={now} bare />}
                       <ul className="w-list">
                         {shown.map((s) => (
-                          <li key={s.id}>
+                          <li key={s.id} className="w-item">
                             <button className={`w-row w-row-${s.state} ${unchecked.has(s.id) ? "w-row-new" : ""}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
                               <StatusDot state={s.state} />
                               <span className="w-main">
@@ -267,12 +303,21 @@ export default function Widget() {
                                   <span className="w-tag w-project">{s.project || "unknown project"}</span>
                                   {s.model && <span className="w-tag w-model" title="Model">{s.model.replace(/^claude-/, "")}</span>}
                                   <span className="w-tag w-where">{where(s)}</span>
+                                  {s.muted && <span className="w-tag w-where">muted</span>}
                                   {twins.has(`${s.project}\n${s.title}`) && <span className="w-tag w-where">started {CLOCK.format(new Date(s.started))}</span>}
                                   {(s.state === "done" || s.state_since) && <span className={`w-tag w-state w-state-${s.state}`}>{when(s, now)}</span>}
                                 </span>
                                 {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
                               </span>
                             </button>
+                            <div className="w-actions">
+                              <MuteControl s={s} run={async (f) => rowAction(s.id, f)} />
+                              {s.state === "done" && (
+                                <button className="w-btn" aria-label={`Dismiss ${s.title}`} title="Dismiss until it does something new" onClick={() => dismiss(s)}>
+                                  <CloseIcon size={12} />
+                                </button>
+                              )}
+                            </div>
                             {failed?.id === s.id && <p className="w-err" role="alert">{failed.error}</p>}
                             <AgentList agents={s.agents} total={s.agents_total} now={now} compact />
                           </li>
@@ -285,6 +330,14 @@ export default function Widget() {
               );
             })
           )}
+          {hidden > 0 && <button className="w-more" onClick={showHidden}>{hidden} dismissed · show</button>}
+        </div>
+      )}
+
+      {options && (
+        <div className="w-options">
+          <label><input type="checkbox" checked={autoShrink} onChange={(e) => { setAutoShrink(e.target.checked); setPeek(false); store(SHRINK_KEY, e.target.checked); }} /> Shrink when all is quiet</label>
+          <label><input type="checkbox" checked={fade} onChange={(e) => { setFade(e.target.checked); store(FADE_KEY, e.target.checked); }} /> Fade until the mouse is over it</label>
         </div>
       )}
 
@@ -309,6 +362,9 @@ export default function Widget() {
             {data.sound_enabled ? <BellIcon /> : <BellOffIcon />}
           </button>
         )}
+        <button className="w-btn" aria-label="Widget options" aria-expanded={options} title="Widget options" onClick={() => setOptions(!options)}>
+          <SlidersIcon size={14} />
+        </button>
       </footer>
     </div>
   );

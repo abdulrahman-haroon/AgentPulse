@@ -149,6 +149,18 @@ pub fn log_alerts<'a>(before: &HashMap<String, LogState>, now: &'a HashMap<Strin
         .collect()
 }
 
+/// Where the jump hotkey goes: whoever has needed you longest, else the newest finished session
+/// you haven't checked. Muted ones are left alone.
+pub fn next_waiting<'a>(sessions: &'a [SessionView], unchecked: &HashSet<String>) -> Option<&'a str> {
+    let awake = || sessions.iter().filter(|s| s.muted.is_none());
+    let since = |s: &'a SessionView| s.state_since.as_deref().unwrap_or(&s.last_active);
+    awake()
+        .filter(|s| s.state == "needs_you")
+        .min_by_key(|s| since(s))
+        .or_else(|| awake().filter(|s| s.state == "done" && unchecked.contains(&s.id)).max_by_key(|s| &s.last_active))
+        .map(|s| s.id.as_str())
+}
+
 /// A finished session stays "not checked yet" until the user picks it back up (it works or asks
 /// again) or closes it. Opening it from AgentPulse or opening the dashboard clears it too (lib.rs).
 pub fn still_unchecked(hook: Option<State>, log: Option<&str>) -> bool {
@@ -683,6 +695,43 @@ mod tests {
         assert_eq!(d.sessions[0].title, "Fix login bug"); // needs_you sorts first
         assert_eq!(d.sessions[0].message, "Allow Bash?");
         assert_eq!((d.needs_you, d.working), (1, 4));
+    }
+
+    #[test]
+    fn jump_goes_to_the_longest_wait_then_the_newest_unchecked() {
+        let view = |id: &str, state: &'static str, at: &str, muted| SessionView {
+            id: id.into(),
+            state,
+            last_active: at.into(),
+            muted,
+            title: String::new(),
+            project: String::new(),
+            message: String::new(),
+            started: String::new(),
+            state_since: None,
+            cost: 0.0,
+            requests: 0,
+            model: String::new(),
+            entrypoint: String::new(),
+            provider: Provider::Claude,
+            agents: vec![],
+            agents_running: 0,
+            agents_total: 0,
+            background: 0,
+            has_terminal: false,
+        };
+        let mut all = vec![
+            view("new", "needs_you", "2026-06-15T11:00:00Z", None),
+            view("old", "needs_you", "2026-06-15T10:00:00Z", None),
+            view("hushed", "needs_you", "2026-06-15T09:00:00Z", Some("session")),
+            view("done1", "done", "2026-06-15T10:30:00Z", None),
+            view("done2", "done", "2026-06-15T10:40:00Z", None),
+        ];
+        let unchecked = HashSet::from(["done1".to_string(), "done2".to_string()]);
+        assert_eq!(next_waiting(&all, &unchecked), Some("old"));
+        all.retain(|s| s.state == "done");
+        assert_eq!(next_waiting(&all, &unchecked), Some("done2"));
+        assert_eq!(next_waiting(&all, &HashSet::new()), None);
     }
 
     #[test]

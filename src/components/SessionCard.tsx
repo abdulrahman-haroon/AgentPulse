@@ -24,7 +24,7 @@ function openLabel(s: Session) {
   return s.state === "working" || s.state === "needs_you" ? null : "Resume in terminal";
 }
 
-function MuteControl({ s, run }: { s: Session; run: (f: () => Promise<unknown>) => void }) {
+export function MuteControl({ s, run }: { s: Session; run: (f: () => Promise<unknown>) => void }) {
   if (s.muted) {
     const key = `${s.muted}:${s.muted === "session" ? s.id : s.project}`;
     return <button className="mute" title={`Unmute this ${s.muted}`} onClick={() => run(() => setMute(key, null))}>Muted · undo</button>;

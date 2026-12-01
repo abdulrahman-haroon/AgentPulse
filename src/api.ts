@@ -122,6 +122,22 @@ export const setMarks = (id: string, marks: Marks) => invoke<Marks>("set_marks",
 /** key: "session:<id>" or "project:<name>". minutes: 0 = until unmuted, null = unmute. */
 export const setMute = (key: string, minutes: number | null) => invoke("set_mute", { key, minutes });
 export const sessionChanges = (id: string) => invoke<string[]>("session_changes", { id });
+export type Recap = {
+  projects: {
+    name: string;
+    cost: number;
+    requests: number;
+    active_secs: number;
+    waited_secs: number;
+    files: string[];
+    sessions: { id: string; title: string; provider: Provider; cost: number; active_secs: number }[];
+  }[];
+  waited_secs: number;
+  waits: number;
+};
+export const dayRecap = (date: string) => invoke<Recap>("day_recap", { date });
+export type Collision = { sessions: [string, string]; files: string[] };
+export const editCollisions = () => invoke<Collision[]>("edit_collisions");
 export const deleteSavedCopies = () => invoke<number>("delete_saved_copies");
 
 export type HookStatus = {

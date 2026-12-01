@@ -25,6 +25,8 @@ fn main() {
         "set_marks",
         "set_mute",
         "session_changes",
+        "day_recap",
+        "edit_collisions",
         "delete_saved_copies",
         "toggle_widget",
         "open_dashboard",

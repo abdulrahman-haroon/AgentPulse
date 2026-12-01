@@ -25,6 +25,8 @@
     "allow-set-marks",
     "allow-set-mute",
     "allow-session-changes",
+    "allow-day-recap",
+    "allow-edit-collisions",
     "allow-delete-saved-copies",
     "allow-toggle-widget",
     "allow-open-session",

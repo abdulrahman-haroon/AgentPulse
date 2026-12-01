@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
 import { money, since } from "./format";
-import { ChartIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, SlidersIcon, SparkIcon } from "./components/Icons";
+import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, SlidersIcon, SparkIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
@@ -10,6 +10,7 @@ import { LiveView } from "./views/LiveView";
 import { InsightsView } from "./views/InsightsView";
 import { HistoryView } from "./views/HistoryView";
 import { SetupView } from "./views/SetupView";
+import { RecapView } from "./views/RecapView";
 
 const PAGES = [
   { id: "live", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
@@ -17,6 +18,7 @@ const PAGES = [
   { id: "projects", label: "Projects", icon: <FolderIcon />, subtitle: "Every agent's work, grouped by project" },
   { id: "graph", label: "Graph", icon: <GraphIcon />, subtitle: "Projects, sessions and sub-agents, connected" },
   { id: "insights", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
+  { id: "recap", label: "Recap", icon: <CheckIcon size={18} />, subtitle: "What got done on a day, and how long it waited for you" },
   { id: "history", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
   { id: "setup", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts, startup and updates" },
 ] as const;
@@ -123,6 +125,8 @@ export default function Dashboard() {
               setPage("sessions");
             }}
           />
+        ) : page === "recap" ? (
+          <RecapView />
         ) : page === "projects" ? (
           <ProjectsView
             onOpen={(name) => {

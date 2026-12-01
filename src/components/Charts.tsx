@@ -1,3 +1,4 @@
+import { fullAt } from "../forecast";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DayPoint, NameValue, PlanLimit } from "../api";
 import { dayLabel, duration, money, moneyTick, tokens, weekdayLabel } from "../format";
@@ -12,8 +13,10 @@ export function LimitBars({ limits, now, bare = false }: { limits: PlanLimit[]; 
       {limits.map((l) => {
         const level = l.used_percent >= 90 ? "limit-high" : l.used_percent >= 70 ? "limit-mid" : "";
         const age = l.as_of ? now - new Date(l.as_of).getTime() : 0;
+        const full = fullAt(l, now);
         const notes = [
           l.detail,
+          full !== null && `at this pace full in ${duration(full - now)} (estimate)`,
           l.resets_at && `resets in ${duration(new Date(l.resets_at).getTime() - now)}`,
           age > 5 * 60_000 && `updated ${duration(age)} ago`,
         ].filter(Boolean);

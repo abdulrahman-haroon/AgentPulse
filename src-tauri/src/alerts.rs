@@ -108,6 +108,12 @@ fn limits(s: &AlertSettings, i: &Input, out: &mut Vec<(String, Alert)>) {
     }
 }
 
+/// Time spent between these moments (Unix seconds), breaks left out.
+pub fn active_secs(times: &mut [i64]) -> i64 {
+    times.sort_unstable();
+    times.windows(2).map(|w| w[1] - w[0]).filter(|gap| *gap <= BREAK_SECS).sum()
+}
+
 /// Last week (Monday to Sunday), sent once at the first chance in the new week.
 fn digest(i: &Input, out: &mut Vec<(String, Alert)>) {
     let today = i.now.date();
@@ -133,8 +139,7 @@ fn digest(i: &Input, out: &mut Vec<(String, Alert)>) {
     let mut longest: Vec<(i64, &str)> = sessions
         .iter_mut()
         .map(|(id, times)| {
-            times.sort_unstable();
-            (times.windows(2).map(|w| w[1] - w[0]).filter(|gap| *gap <= BREAK_SECS).sum(), *id)
+            (active_secs(times), *id)
         })
         .collect();
     longest.sort_by(|a, b| b.cmp(a));

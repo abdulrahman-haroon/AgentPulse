@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-collisions"
+description = "Enables the edit_collisions command without any pre-configured scope."
+commands.allow = ["edit_collisions"]
+
+[[permission]]
+identifier = "deny-edit-collisions"
+description = "Denies the edit_collisions command without any pre-configured scope."
+commands.deny = ["edit_collisions"]

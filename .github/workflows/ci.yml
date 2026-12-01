@@ -46,8 +46,8 @@ jobs:
       - name: Type-check and build frontend
         run: npm run build
 
-      - name: Graph layout test
-        run: node scripts/test-graph-layout.mjs
+      - name: Graph layout and forecast tests
+        run: node scripts/test-graph-layout.mjs && node scripts/test-forecast.mjs
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
