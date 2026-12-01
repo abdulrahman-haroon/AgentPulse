@@ -64,6 +64,8 @@ jobs:
           releaseDraft: true
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
+          # The bundler downloads NSIS while building; one bad download shouldn't fail the release.
+          retryAttempts: 2
           # Don't rebuild the frontend with the key present (built above). Note: Rust build
           # scripts still run in this step; they're pinned by Cargo.lock and checked by cargo audit in CI.
           args: --config src-tauri/tauri.release.conf.json
