@@ -791,3 +791,10 @@ select.mute { width: 62px; }
 .project-top .project-name { flex: 1; min-width: 0; }
 .project-latest { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srow { transition: border-color 0.12s; }
+
+.kpis { gap: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; grid-template-columns: repeat(5, 1fr); }
+.kpi { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 16px 20px; gap: 3px; }
+.kpi + .kpi { border-left: 1px solid var(--border); }
+.kpi-value { font-family: var(--display); font-size: 28px; font-weight: 650; }
+.kpi-needs { background: var(--needs-soft); border-color: var(--border); }
+@media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, 1fr); } .kpi:nth-child(odd) { border-left: 0; } .kpi:nth-child(n + 3) { border-top: 1px solid var(--border); } }
