@@ -662,3 +662,6 @@ select.mute { width: 62px; }
 .start-choices { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .start-field textarea, .start-field input[type="text"] { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 12px; resize: vertical; }
 .map-repo { display: flex; flex-direction: column; gap: 12px; }
+.repo-agents { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.repo-agent-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.repo-agent-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }

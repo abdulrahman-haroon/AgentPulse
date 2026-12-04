@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { projectBlueprint, type ProjectBlueprint } from "../api";
+import { projectBlueprint, type ProjectBlueprint, type Session } from "../api";
+import { RepoAgents } from "../components/RepoAgents";
 import { BlueprintDiagram } from "../components/BlueprintDiagram";
 import { MapRepo } from "../components/MapRepo";
 
-export function ProjectPage({ project, onBack, onSessions }: { project: string; onBack: () => void; onSessions: () => void }) {
+export function ProjectPage({ project, sessions, onBack, onSessions }: { project: string; sessions: Session[]; onBack: () => void; onSessions: () => void }) {
   const [bp, setBp] = useState<ProjectBlueprint | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -20,6 +21,7 @@ export function ProjectPage({ project, onBack, onSessions }: { project: string; 
           <button className="primary" onClick={onSessions}>Sessions</button>
         </span>
       </div>
+      <RepoAgents sessions={sessions} />
       {error && <p className="callout callout-error" role="alert">Couldn't read the blueprint: {error}</p>}
       {!bp && !error && <div className="loading"><span className="loading-bar" /></div>}
       {bp && !bp.folder_found && <div className="empty"><h3>Folder not found</h3><p className="muted">This project's folder is no longer on this computer.</p></div>}

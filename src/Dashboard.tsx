@@ -137,6 +137,7 @@ export default function Dashboard() {
           <RecapView />
         ) : page === "projects" ? (
           <ProjectsView
+            data={data}
             onOpen={(name) => {
               setProject(name);
               setPage("sessions");
