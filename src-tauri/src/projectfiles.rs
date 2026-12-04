@@ -15,6 +15,8 @@ pub struct Blueprint {
     pub diagram_error: Option<String>,
     pub stack: Vec<StackRow>,
     pub decisions: Vec<Decision>,
+    pub sketch: Option<Diagram>,
+    pub detected: Vec<String>,
 }
 
 fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
@@ -22,7 +24,7 @@ fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
     real.starts_with(root).then_some(real)
 }
 
-fn read_text(root: &Path, path: &Path) -> Option<String> {
+pub fn read_text(root: &Path, path: &Path) -> Option<String> {
     let real = inside(root, path)?;
     let meta = fs::metadata(&real).ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE {
@@ -34,6 +36,19 @@ fn read_text(root: &Path, path: &Path) -> Option<String> {
 }
 
 pub fn read_blueprint(folder: &Path) -> Blueprint {
+    let mut out = read_parts(folder);
+    if out.folder_found && !out.has_blueprint {
+        let root = folder.canonicalize().unwrap_or_default();
+        let name = crate::logs::project_name(&folder.to_string_lossy());
+        if let Some((diagram, detected)) = crate::scan::for_folder(&root, &name) {
+            out.sketch = Some(diagram);
+            out.detected = detected;
+        }
+    }
+    out
+}
+
+fn read_parts(folder: &Path) -> Blueprint {
     let raw = folder.to_string_lossy();
     if !folder.is_absolute() || raw.starts_with(r"\\") || raw.starts_with("//") {
         return Blueprint::default();

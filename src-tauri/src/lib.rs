@@ -13,6 +13,7 @@ mod pricing;
 mod projectfiles;
 mod push;
 mod recap;
+mod scan;
 mod settings;
 mod sound;
 mod starter;
