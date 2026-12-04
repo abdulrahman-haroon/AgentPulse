@@ -974,50 +974,37 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-fn arch(x: f32, y: f32, half: f32, spring: f32, radius: f32) -> bool {
-    if y > 26.0 {
-        return false;
-    }
-    if y >= spring {
-        return (x - 16.0).abs() <= half;
-    }
-    let reach = radius - half;
-    (x - (16.0 - reach)).hypot(y - spring) <= radius && (x - (16.0 + reach)).hypot(y - spring) <= radius
+fn rect_cover(cx: f32, cy: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> f32 {
+    let (hx, hy) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+    let (qx, qy) = ((cx - (x0 + hx)).abs() - hx + r, (cy - (y0 + hy)).abs() - hy + r);
+    let sd = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
+    (0.5 - sd).clamp(0.0, 1.0)
 }
 
 fn tray_icon(light: [u8; 3], badge: bool) -> Image<'static> {
     const N: usize = 32;
-    const BG: [u8; 3] = [0x15, 0x18, 0x2b];
-    const ARCH: [u8; 3] = [0x8b, 0x93, 0xf8];
+    const BG: [u8; 3] = [0x1c, 0x1b, 0x18];
+    const PAPER: [u8; 3] = [0xf3, 0xf1, 0xec];
+    const QUIET_PANE: [u8; 3] = [0x9a, 0x97, 0x90];
     const DOT: [u8; 3] = [0x34, 0xd3, 0x99];
     const DOT_AT: (f32, f32) = (25.5, 6.5);
-    const SAMPLES: usize = 4;
     let mut px = Vec::with_capacity(N * N * 4);
     for y in 0..N {
         for x in 0..N {
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let (qx, qy) = ((cx - 16.0).abs() - 8.0, (cy - 16.0).abs() - 8.0);
-            let edge = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - 8.0;
-            let mut wall = 0.0;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let (ax, ay) = (x as f32 + (sx as f32 + 0.5) / SAMPLES as f32, y as f32 + (sy as f32 + 0.5) / SAMPLES as f32);
-                    if arch(ax, ay, 7.5, 15.0, 11.0) && !arch(ax, ay, 4.0, 17.0, 6.0) {
-                        wall += 1.0;
-                    }
-                }
-            }
-            let ink = wall / (SAMPLES * SAMPLES) as f32;
-            let lamp = (2.6 - (cx - 16.0).hypot(cy - 19.5)).clamp(0.0, 1.0);
+            let tile = rect_cover(cx, cy, 0.0, 0.0, 32.0, 32.0, 8.0);
+            let window = rect_cover(cx, cy, 4.0, 8.0, 23.0, 24.0, 3.0).max(rect_cover(cx, cy, 3.0, 26.0, 29.0, 28.5, 1.2));
+            let status = rect_cover(cx, cy, 6.5, 10.5, 12.5, 21.5, 1.2);
+            let quiet = rect_cover(cx, cy, 14.5, 10.5, 20.5, 15.5, 1.2).max(rect_cover(cx, cy, 14.5, 16.5, 20.5, 21.5, 1.2));
             let d = (cx - DOT_AT.0).hypot(cy - DOT_AT.1);
             let (dot, gap) = if badge { ((5.5 - d).clamp(0.0, 1.0), (7.5 - d).clamp(0.0, 1.0)) } else { (0.0, 0.0) };
-            let tile = (0.5 - edge).clamp(0.0, 1.0) * (1.0 - gap);
             let c = |i: usize| {
-                let base = BG[i] as f32 * (1.0 - ink) + ARCH[i] as f32 * ink;
-                let base = base * (1.0 - lamp) + light[i] as f32 * lamp;
+                let base = BG[i] as f32 * (1.0 - window) + PAPER[i] as f32 * window;
+                let base = base * (1.0 - quiet) + QUIET_PANE[i] as f32 * quiet;
+                let base = base * (1.0 - status) + light[i] as f32 * status;
                 (base * (1.0 - dot) + DOT[i] as f32 * dot) as u8
             };
-            px.extend_from_slice(&[c(0), c(1), c(2), (tile.max(dot) * 255.0) as u8]);
+            px.extend_from_slice(&[c(0), c(1), c(2), ((tile * (1.0 - gap)).max(dot) * 255.0) as u8]);
         }
     }
     Image::new_owned(px, N as u32, N as u32)
@@ -1354,15 +1341,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tray_icon_is_a_rounded_square_with_an_arch_and_the_status_light() {
+    fn tray_icon_is_a_window_with_a_status_pane() {
         let px = tray_icon(WORKING, false).rgba().to_vec();
         let at = |x: usize, y: usize| &px[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
         assert_eq!(at(0, 0)[3], 0); // rounded corner is transparent
         assert_eq!(at(16, 2)[3], 255); // inside the square
-        assert_eq!(&at(16, 19)[..3], &WORKING); // the status light in the middle of the arch
-        assert_eq!(&at(10, 22)[..3], &[0x8b, 0x93, 0xf8]); // the arch wall
-        assert_eq!(&at(16, 24)[..3], &[0x15, 0x18, 0x2b]); // inside the window: plain tile
-        assert_eq!(&at(25, 6)[..3], &[0x15, 0x18, 0x2b]); // no badge: plain tile there
+        assert_eq!(&at(9, 16)[..3], &WORKING); // the status pane
+        assert_eq!(&at(17, 13)[..3], &[0x9a, 0x97, 0x90]); // a quiet pane
+        assert_eq!(&at(16, 27)[..3], &[0xf3, 0xf1, 0xec]); // the ledge
+        assert_eq!(&at(25, 6)[..3], &[0x1c, 0x1b, 0x18]); // no badge: plain tile there
     }
 
     #[test]
@@ -1371,7 +1358,7 @@ mod tests {
         let at = |x: usize, y: usize| &px[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
         assert_eq!(at(25, 6), &[0x34, 0xd3, 0x99, 255]); // the dot
         assert_eq!(at(19, 6)[3], 0); // transparent gap between dot and tile
-        assert_eq!(&at(16, 19)[..3], &QUIET); // the status light is untouched
+        assert_eq!(&at(9, 16)[..3], &QUIET); // the status pane is untouched
     }
 
     #[test]

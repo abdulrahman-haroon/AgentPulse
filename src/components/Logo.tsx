@@ -6,23 +6,16 @@ export function Logo({ size = 28 }: { size?: number }) {
     <svg width={size} height={size} viewBox="32 32 960 960" aria-hidden="true" className="logo">
       <defs>
         <linearGradient id={`${id}t`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#323a86" />
-          <stop offset="1" stopColor="#151a45" />
-        </linearGradient>
-        <linearGradient id={`${id}a`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#5eead4" />
-          <stop offset="1" stopColor="#818cf8" />
-        </linearGradient>
-        <linearGradient id={`${id}l`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fde68a" />
-          <stop offset="1" stopColor="#f59e0b" />
+          <stop offset="0" stopColor="#2d2c28" />
+          <stop offset="1" stopColor="#151513" />
         </linearGradient>
       </defs>
       <rect x="32" y="32" width="960" height="960" rx="236" fill={`url(#${id}t)`} />
-      <rect x="40" y="40" width="944" height="944" rx="228" fill="none" stroke="#fff" strokeOpacity="0.16" strokeWidth="14" />
-      <path d="M272 832V500C272 360 392 270 512 190C632 270 752 360 752 500V832Z" fill={`url(#${id}a)`} />
-      <path d="M376 832V526C376 440 448 384 512 340C576 384 648 440 648 526V832Z" fill="#111538" />
-      <circle cx="512" cy="600" r="46" fill={`url(#${id}l)`} />
+      <rect x="206" y="176" width="612" height="560" rx="84" fill="#f3f1ec" />
+      <rect x="290" y="260" width="212" height="392" rx="40" fill="#2dd4bf" />
+      <rect x="534" y="260" width="200" height="180" rx="40" fill="#f5b73b" />
+      <rect x="534" y="472" width="200" height="180" rx="40" fill="#5fcf80" />
+      <rect x="150" y="780" width="724" height="64" rx="32" fill="#f3f1ec" />
     </svg>
   );
 }
