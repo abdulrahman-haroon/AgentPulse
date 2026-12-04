@@ -1,26 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
-import { money, since, tokens } from "./format";
+import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Session } from "./api";
+import { money, since } from "./format";
 import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, GraphIcon, ListIcon, SlidersIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
-import { StatusDot } from "./components/StatusBadge";
 import { AgentList, providerName } from "./components/Agents";
 import { ApprovalCard } from "./components/ApprovalCard";
-import { LimitBars } from "./components/Charts";
 import { Logo } from "./components/Logo";
 import { MuteControl } from "./components/SessionCard";
 
-const ROWS_PER_GROUP = 4;
 const COMPACT_KEY = "agentpulse.widgetCompact";
-const FOLDED_KEY = "agentpulse.widgetFolded";
 const WIDENED_KEY = "agentpulse.widgetWidened";
 const GRAPH_KEY = "agentpulse.widgetGraph";
 const SHRINK_KEY = "agentpulse.widgetAutoShrink";
 const FADE_KEY = "agentpulse.widgetFade";
 const DISMISSED_KEY = "agentpulse.widgetDismissed";
 const DEFAULT_WIDTH = 620; // same as the widget's width in tauri.conf.json
-const ORDER: Provider[] = ["claude", "copilot", "codex"];
 
 function when(s: Session, now: number) {
   const t = s.state_since ?? s.last_active;
@@ -54,26 +49,7 @@ function store(key: string, value: unknown) {
   }
 }
 
-type Group = { provider: Provider; label: string; sessions: Session[]; today: string; counts: string; limits: Dashboard["limits"] };
-
-/** Active sessions per agent. Agents that need you come first, then busy ones, then the rest. */
-function groupByAgent(d: Dashboard): Group[] {
-  const label = (p: Provider) => d.sources.find((x) => x.provider === p)?.label ?? providerName(p);
-  const rank = (g: Group) => (g.sessions.some((s) => s.state === "needs_you") ? 0 : g.sessions.some((s) => s.state === "working") ? 1 : 2);
-  return ORDER.map((p) => {
-    const sessions = d.sessions.filter((s) => s.provider === p && s.state !== "idle");
-    const t = d.providers_today.find((n) => n.name === label(p));
-    const n = (st: Session["state"]) => sessions.filter((s) => s.state === st).length;
-    const counts = [n("needs_you") && `${n("needs_you")} need you`, n("working") && `${n("working")} working`, n("done") && `${n("done")} done`]
-      .filter(Boolean)
-      .join(" · ");
-    // Copilot bills per request, so its "today" is tokens, not dollars.
-    const today = !t ? "" : p !== "copilot" ? money(t.cost) : t.tokens ? `${tokens(t.tokens)} tok` : ""; // Visual Studio logs no tokens
-    return { provider: p, label: label(p), sessions, today, counts, limits: d.limits.filter((l) => l.provider === p) };
-  })
-    .filter((g) => g.sessions.length > 0 || g.limits.length > 0)
-    .sort((a, b) => rank(a) - rank(b));
-}
+const RANK: Record<Session["state"], number> = { needs_you: 0, done: 1, working: 2, idle: 3 };
 
 /** Always-on-top companion: what needs you, what's running per agent (sub-agents too), today's spend. */
 export default function Widget() {
@@ -81,7 +57,6 @@ export default function Widget() {
   const { data, reload } = useDashboard(fast ? 1500 : 3000);
   const [compact, setCompact] = useState(() => load(COMPACT_KEY, false));
   const [graph, setGraph] = useState(() => load(GRAPH_KEY, false));
-  const [folded, setFolded] = useState<Provider[]>(() => load(FOLDED_KEY, []));
   const [failed, setFailed] = useState<{ id: string; error: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const pending = data?.approvals.length ?? 0;
@@ -198,11 +173,6 @@ export default function Widget() {
     setFailed(null);
     f().then(reload).catch((e) => setFailed({ id, error: String(e) }));
   };
-  const toggleGroup = (p: Provider) => {
-    const next = folded.includes(p) ? folded.filter((x) => x !== p) : [...folded, p];
-    setFolded(next);
-    store(FOLDED_KEY, next);
-  };
   // A row click goes to where the session lives (its project in VS Code), not to the dashboard.
   const reveal = (id: string) => {
     setFailed(null);
@@ -212,7 +182,9 @@ export default function Widget() {
   const flipSound = () => data && setSound(!data.sound_enabled).then(reload).catch(() => {});
 
   const now = Date.now();
-  const groups = data ? groupByAgent({ ...data, sessions }) : [];
+  const ordered = sessions
+    .filter((s) => s.state !== "idle")
+    .sort((a, b) => Number(unchecked.has(b.id)) - Number(unchecked.has(a.id)) || RANK[a.state] - RANK[b.state] || b.last_active.localeCompare(a.last_active));
   // Same title in the same project: show the start time so they can be told apart.
   const seen = new Set<string>();
   const twins = new Set<string>();
@@ -259,76 +231,66 @@ export default function Widget() {
       {!shrunk && data && graph && (
         <div className="w-graph">
           {failed && <p className="w-err" role="alert">{failed.error}</p>}
-          <Graph sessions={groups.flatMap((g) => g.sessions)} onSession={reveal} />
+          <Graph sessions={ordered} onSession={reveal} />
+        </div>
+      )}
+
+      {!shrunk && data && !graph && data.limits.length > 0 && (
+        <div className="wv-limits" aria-label="Plan usage">
+          {data.limits.map((l) => (
+            <span key={`${l.provider}-${l.window}`} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${providerName(l.provider)} ${l.window}${l.estimate ? " (estimate)" : ""}`}>
+              <span className="wv-limit-name">{providerName(l.provider)} {l.window.toLowerCase()}</span>
+              <span className="wv-meter"><i style={{ width: `${Math.max(2, l.used_percent)}%` }} /></span>
+              <b>{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</b>
+            </span>
+          ))}
         </div>
       )}
 
       {!shrunk && data && !graph && (
         <div className="w-body" ref={body}>
-          {groups.length === 0 ? (
+          {ordered.length === 0 ? (
             <p className="w-empty">No active sessions in the last 8 hours.</p>
           ) : (
-            groups.map((g) => {
-              const open = !folded.includes(g.provider);
-              const busy = g.sessions.filter((s) => s.state !== "done").length; // sorted first
-              const shown = g.sessions.slice(0, Math.max(ROWS_PER_GROUP, busy));
-              const more = g.sessions.length - shown.length;
-              return (
-                <section key={g.provider} className={`w-group w-group-${g.provider}`} aria-label={g.label}>
-                  <button className={`w-ghead ${open ? "" : "w-ghead-folded"}`} aria-expanded={open} onClick={() => toggleGroup(g.provider)}>
-                    <ChevronIcon size={12} />
-                    <span className={`w-gmark w-gmark-${g.provider}`} aria-hidden="true" />
-                    <span className="w-gname">{g.label}</span>
-                    <span className="w-gcounts">{g.counts}</span>
-                    {!open && g.sessions.some((s) => unchecked.has(s.id)) && <span className="w-new">{g.sessions.filter((s) => unchecked.has(s.id)).length} new</span>}
-                    {g.today && <span className="w-gtoday" title="Today">{g.today}</span>}
+            <ul className="wv-list">
+              {ordered.map((s) => (
+                <li key={s.id} className={`wv-item wv-${s.state} ${unchecked.has(s.id) ? "wv-new" : ""}`}>
+                  <button className="wv-row" onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
+                    <span className={`wv-state wv-state-${s.state}`} aria-hidden="true" />
+                    <span className="wv-text">
+                      <span className="wv-line">
+                        <span className="wv-title">{s.title}</span>
+                        {unchecked.has(s.id) && <span className="wv-flag wv-flag-new">new</span>}
+                        {s.state === "needs_you" && <span className="wv-flag wv-flag-needs">needs you</span>}
+                      </span>
+                      <span className="wv-sub">
+                        <span className={`wv-prov wv-prov-${s.provider}`} title={providerName(s.provider)} />
+                        <span className="wv-project">{s.project || "unknown project"}</span>
+                        {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
+                        <span>{where(s)}</span>
+                        {s.muted && <span>muted</span>}
+                        {twins.has(`${s.project}\n${s.title}`) && <span>started {CLOCK.format(new Date(s.started))}</span>}
+                      </span>
+                      {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
+                    </span>
+                    <span className="wv-end">
+                      <span className="wv-cost">{s.provider === "copilot" ? `${s.requests} req` : money(s.cost)}</span>
+                      {(s.state === "done" || s.state_since) && <span className={`wv-when wv-when-${s.state}`}>{when(s, now)}</span>}
+                    </span>
                   </button>
-                  {open && (
-                    <>
-                      {g.limits.length > 0 && <LimitBars limits={g.limits} now={now} bare />}
-                      <ul className="w-list">
-                        {shown.map((s) => (
-                          <li key={s.id} className="w-item">
-                            <button className={`w-row w-row-${s.state} ${unchecked.has(s.id) ? "w-row-new" : ""}`} onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
-                              <StatusDot state={s.state} />
-                              <span className="w-main">
-                                <span className="w-line">
-                                  {unchecked.has(s.id) && <span className="w-new" title="Finished, not checked yet">new</span>}
-                                  {s.state === "working" && <span className="w-new w-flag-working">working</span>}
-                                  {s.state === "needs_you" && <span className="w-new w-flag-needs">needs you</span>}
-                                  <span className="w-title">{s.title}</span>
-                                  <span className="w-cost">{s.provider === "copilot" ? `${s.requests} req` : money(s.cost)}</span>
-                                </span>
-                                <span className="w-tags">
-                                  <span className="w-tag w-project">{s.project || "unknown project"}</span>
-                                  {s.model && <span className="w-tag w-model" title="Model">{s.model.replace(/^claude-/, "")}</span>}
-                                  <span className="w-tag w-where">{where(s)}</span>
-                                  {s.muted && <span className="w-tag w-where">muted</span>}
-                                  {twins.has(`${s.project}\n${s.title}`) && <span className="w-tag w-where">started {CLOCK.format(new Date(s.started))}</span>}
-                                  {(s.state === "done" || s.state_since) && <span className={`w-tag w-state w-state-${s.state}`}>{when(s, now)}</span>}
-                                </span>
-                                {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
-                              </span>
-                            </button>
-                            <div className="w-actions">
-                              <MuteControl s={s} run={async (f) => rowAction(s.id, f)} />
-                              {s.state === "done" && (
-                                <button className="w-btn" aria-label={`Dismiss ${s.title}`} title="Dismiss until it does something new" onClick={() => dismiss(s)}>
-                                  <CloseIcon size={12} />
-                                </button>
-                              )}
-                            </div>
-                            {failed?.id === s.id && <p className="w-err" role="alert">{failed.error}</p>}
-                            <AgentList agents={s.agents} total={s.agents_total} now={now} compact />
-                          </li>
-                        ))}
-                      </ul>
-                      {more > 0 && <button className="w-more" onClick={() => openDashboard()}>+{more} more in the dashboard</button>}
-                    </>
-                  )}
-                </section>
-              );
-            })
+                  <div className="w-actions">
+                    <MuteControl s={s} run={async (f) => rowAction(s.id, f)} />
+                    {s.state === "done" && (
+                      <button className="w-btn" aria-label={`Dismiss ${s.title}`} title="Dismiss until it does something new" onClick={() => dismiss(s)}>
+                        <CloseIcon size={12} />
+                      </button>
+                    )}
+                  </div>
+                  {failed?.id === s.id && <p className="w-err" role="alert">{failed.error}</p>}
+                  <AgentList agents={s.agents} total={s.agents_total} now={now} compact />
+                </li>
+              ))}
+            </ul>
           )}
           {hidden > 0 && <button className="w-more" onClick={showHidden}>{hidden} dismissed · show</button>}
         </div>
