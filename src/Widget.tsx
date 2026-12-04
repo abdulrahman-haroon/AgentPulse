@@ -316,7 +316,7 @@ export default function Widget() {
                             </span>
                           </button>
                           <div className="w-actions">
-                            <MuteControl s={s} run={async (f) => rowAction(s.id, f)} />
+                            <MuteControl compact s={s} run={async (f) => rowAction(s.id, f)} />
                             {s.state === "done" && (
                               <button className="w-btn" aria-label={`Dismiss ${s.title}`} title="Dismiss until it does something new" onClick={() => dismiss(s)}>
                                 <CloseIcon size={12} />

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { cancelReply, dismissReply, focusSession, openSession, sendReply, setMute, type PermissionMode, type Reply, type Session } from "../api";
 import { money, since } from "../format";
 import { StatusBadge } from "./StatusBadge";
-import { SpinIcon } from "./Icons";
+import { BellOffIcon, CloseIcon, SpinIcon } from "./Icons";
 import { AgentChip, AgentList, ProviderTag } from "./Agents";
 
 const MODES: { id: PermissionMode; label: string; hint: string }[] = [
@@ -24,10 +24,36 @@ function openLabel(s: Session) {
   return s.state === "working" || s.state === "needs_you" ? null : "Resume in terminal";
 }
 
-export function MuteControl({ s, run }: { s: Session; run: (f: () => Promise<unknown>) => void }) {
+const MUTES: [string, string, string][] = [
+  ["session:60", "This session, 1 hour", "Session 1h"],
+  ["session:480", "This session, 8 hours", "Session 8h"],
+  ["project:60", "This project, 1 hour", "Project 1h"],
+  ["project:0", "This project, until unmuted", "Project, always"],
+];
+
+export function MuteControl({ s, run, compact = false }: { s: Session; run: (f: () => Promise<unknown>) => void; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const apply = (value: string) => {
+    const [kind, minutes] = value.split(":");
+    setOpen(false);
+    run(() => setMute(`${kind}:${kind === "session" ? s.id : s.project}`, Number(minutes)));
+  };
+  const options = MUTES.filter(([v]) => s.project || v.startsWith("session"));
   if (s.muted) {
     const key = `${s.muted}:${s.muted === "session" ? s.id : s.project}`;
-    return <button className="mute" title={`Unmute this ${s.muted}`} onClick={() => run(() => setMute(key, null))}>Muted · undo</button>;
+    return <button className={compact ? "w-chip" : "mute"} title={`Unmute this ${s.muted}`} onClick={() => run(() => setMute(key, null))}>Muted · undo</button>;
+  }
+  if (compact) {
+    return open ? (
+      <span className="w-chips" role="menu" aria-label="Mute notifications">
+        {options.map(([v, , short]) => <button key={v} type="button" role="menuitem" className="w-chip" onClick={() => apply(v)}>{short}</button>)}
+        <button type="button" className="w-btn" aria-label="Cancel" onClick={() => setOpen(false)}><CloseIcon size={12} /></button>
+      </span>
+    ) : (
+      <button type="button" className="w-btn" aria-label="Mute notifications" title="Mute notifications for this session or project" onClick={() => setOpen(true)}>
+        <BellOffIcon size={14} />
+      </button>
+    );
   }
   return (
     <select
@@ -35,16 +61,10 @@ export function MuteControl({ s, run }: { s: Session; run: (f: () => Promise<unk
       value=""
       aria-label="Mute notifications"
       title="No notification, sound or phone alert, approval requests included"
-      onChange={(e) => {
-        const [kind, minutes] = e.target.value.split(":");
-        run(() => setMute(`${kind}:${kind === "session" ? s.id : s.project}`, Number(minutes)));
-      }}
+      onChange={(e) => apply(e.target.value)}
     >
       <option value="" disabled>Mute</option>
-      <option value="session:60">This session, 1 hour</option>
-      <option value="session:480">This session, 8 hours</option>
-      {s.project && <option value="project:60">This project, 1 hour</option>}
-      {s.project && <option value="project:0">This project, until unmuted</option>}
+      {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
     </select>
   );
 }

@@ -874,6 +874,10 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 .wv-when-working { color: var(--working); font-weight: 650; }
 .w-msg { font-size: 11.5px; color: var(--needs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-actions { position: absolute; top: 6px; right: 8px; display: flex; align-items: center; gap: 4px; padding: 2px 4px; background: var(--card); border-radius: 9px; box-shadow: 0 0 0 1px var(--border); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.w-actions:has(.w-chips) { padding: 6px; box-shadow: 0 0 0 1px var(--border-strong), 0 10px 24px -8px rgba(0,0,0,0.6); }
+.w-chips { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; justify-content: flex-end; max-width: 250px; }
+.w-chip { border: 0; border-radius: 7px; padding: 4px 8px; font-size: 11.5px; font-weight: 600; background: var(--card-3); color: var(--ink-2); white-space: nowrap; }
+.w-chip:hover { background: var(--accent-soft); color: var(--ink); }
 .wv-item:hover > .w-actions, .w-actions:focus-within { opacity: 1; pointer-events: auto; }
 .wv-item .agents { margin: 0 10px 8px 35px; padding: 5px 8px; gap: 3px; }
 .wv-item .agents li { font-size: 11.5px; }
