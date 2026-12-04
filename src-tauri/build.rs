@@ -28,6 +28,8 @@ fn main() {
         "day_recap",
         "edit_collisions",
         "project_blueprint",
+        "start_prompt",
+        "start_project",
         "delete_saved_copies",
         "toggle_widget",
         "open_dashboard",

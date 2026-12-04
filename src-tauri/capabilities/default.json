@@ -28,6 +28,8 @@
     "allow-day-recap",
     "allow-edit-collisions",
     "allow-project-blueprint",
+    "allow-start-prompt",
+    "allow-start-project",
     "allow-delete-saved-copies",
     "allow-toggle-widget",
     "allow-open-session",

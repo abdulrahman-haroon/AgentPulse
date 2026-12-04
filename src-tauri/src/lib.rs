@@ -419,6 +419,27 @@ fn shorten(cwd: &str, path: String) -> String {
     }
 }
 
+/// The playbook plus the user's answers as one prompt, for "Copy prompt".
+#[tauri::command]
+fn start_prompt(answers: starter::Answers) -> Result<String, String> {
+    Ok(starter::brief(&starter::clean(&answers)?))
+}
+
+/// Creates a new or empty folder, writes the brief into it and starts the chosen agent there.
+/// The agent gets only a fixed one-line instruction; every user-written word stays in the file.
+#[tauri::command]
+fn start_project(answers: starter::Answers, folder: String, agent: actions::StartAgent) -> Result<String, String> {
+    let brief = starter::brief(&starter::clean(&answers)?);
+    let dir = starter::project_dir(&folder)?;
+    let exe = actions::agent_available(agent)?;
+    let created = starter::prepare(&dir, &brief)?;
+    if let Err(e) = actions::start_agent(agent, &exe, &dir) {
+        starter::undo(&dir, created);
+        return Err(e);
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 /// A project's blueprint (diagram, stack, decision records), read from its folder. The UI sends
 /// the project name; the folder comes from our own log cache. Dashboard only.
 #[tauri::command]
@@ -1134,6 +1155,8 @@ pub fn run() {
             day_recap,
             edit_collisions,
             project_blueprint,
+            start_prompt,
+            start_project,
             delete_saved_copies,
             toggle_widget,
             open_dashboard,

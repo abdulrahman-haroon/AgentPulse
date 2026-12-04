@@ -312,6 +312,45 @@ pub fn open_session(id: &str, cwd: &str, entrypoint: &str, running: bool) -> Res
     Ok(())
 }
 
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum StartAgent {
+    Claude,
+    Codex,
+    Copilot,
+}
+
+impl StartAgent {
+    fn names(self) -> &'static [&'static str] {
+        match (self, cfg!(windows)) {
+            (StartAgent::Claude, true) => &["claude.exe", "claude.cmd"],
+            (StartAgent::Claude, false) => &["claude"],
+            (StartAgent::Codex, true) => &["codex.exe", "codex.cmd"],
+            (StartAgent::Codex, false) => &["codex"],
+            (StartAgent::Copilot, true) => &["copilot.exe", "copilot.cmd"],
+            (StartAgent::Copilot, false) => &["copilot"],
+        }
+    }
+
+    fn args(self) -> Vec<&'static str> {
+        match self {
+            StartAgent::Copilot => vec!["-i", crate::starter::LAUNCH_LINE],
+            _ => vec![crate::starter::LAUNCH_LINE],
+        }
+    }
+}
+
+pub fn agent_available(agent: StartAgent) -> Result<PathBuf, String> {
+    find_on_path(agent.names()).ok_or_else(|| format!("Couldn't find the `{}` command on PATH. Use Copy prompt instead.", agent.names()[0].trim_end_matches(".exe").trim_end_matches(".cmd")))
+}
+
+pub fn start_agent(agent: StartAgent, exe: &Path, dir: &Path) -> Result<(), String> {
+    let mut cmd = command(exe);
+    cmd.args(agent.args()).current_dir(dir);
+    flags(&mut cmd, CREATE_NEW_CONSOLE).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct StreamLine {
     #[serde(rename = "type")]
@@ -451,6 +490,16 @@ pub fn start_reply(replies: &Replies, id: &str, cwd: &str, model: Option<&str>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_arguments_are_fixed_text() {
+        for agent in [StartAgent::Claude, StartAgent::Codex, StartAgent::Copilot] {
+            let args = agent.args();
+            assert!(args.contains(&crate::starter::LAUNCH_LINE));
+            assert!(args.iter().all(|a| !a.contains("bypass") && !a.contains("dangerously") && !a.contains("yolo")));
+        }
+        assert_eq!(StartAgent::Copilot.args()[0], "-i");
+    }
 
     #[test]
     fn session_ids_must_be_uuids() {
