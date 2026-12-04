@@ -27,6 +27,7 @@
     "allow-session-changes",
     "allow-day-recap",
     "allow-edit-collisions",
+    "allow-project-blueprint",
     "allow-delete-saved-copies",
     "allow-toggle-widget",
     "allow-open-session",

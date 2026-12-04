@@ -10,6 +10,7 @@ mod limits;
 mod logs;
 mod mutes;
 mod pricing;
+mod projectfiles;
 mod push;
 mod recap;
 mod settings;
@@ -415,6 +416,25 @@ fn shorten(cwd: &str, path: String) -> String {
         Some(rest) if rest.starts_with(['/', '\\']) => rest[1..].to_string(),
         _ => path,
     }
+}
+
+/// A project's blueprint (diagram, stack, decision records), read from its folder. The UI sends
+/// the project name; the folder comes from our own log cache. Dashboard only.
+#[tauri::command]
+async fn project_blueprint(app: AppHandle, project: String) -> Result<projectfiles::Blueprint, String> {
+    blocking(app, move |state| {
+        let folder = {
+            let cache = state.cache.lock().map_err(|e| e.to_string())?;
+            cache
+                .meta()
+                .values()
+                .filter(|m| !m.cwd.is_empty() && logs::project_name(&m.cwd) == project)
+                .max_by_key(|m| m.last_ts)
+                .map(|m| m.cwd.clone())
+        };
+        Ok(folder.map(|f| projectfiles::read_blueprint(std::path::Path::new(&f))).unwrap_or_default())
+    })
+    .await
 }
 
 /// One day (local, "YYYY-MM-DD") per project, read from the logs on demand. Dashboard only.
@@ -1112,6 +1132,7 @@ pub fn run() {
             session_changes,
             day_recap,
             edit_collisions,
+            project_blueprint,
             delete_saved_copies,
             toggle_widget,
             open_dashboard,

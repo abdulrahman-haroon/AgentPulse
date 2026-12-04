@@ -27,6 +27,7 @@ fn main() {
         "session_changes",
         "day_recap",
         "edit_collisions",
+        "project_blueprint",
         "delete_saved_copies",
         "toggle_widget",
         "open_dashboard",
