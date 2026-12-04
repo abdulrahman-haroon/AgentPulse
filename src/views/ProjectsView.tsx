@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { sessionHistory, type SessionRow } from "../api";
 import { money, since } from "../format";
 import { ProviderTag } from "../components/Agents";
+import { ProjectPage } from "./ProjectPage";
 
 /** One card per project, whichever agents worked on it. Rows arrive newest first. */
 export function ProjectsView({ onOpen }: { onOpen: (project: string) => void }) {
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   useEffect(() => { sessionHistory().then(setRows).catch((e) => setError(String(e))); }, []);
 
+  if (selected) return <ProjectPage project={selected} onBack={() => setSelected(null)} onSessions={() => onOpen(selected)} />;
   if (error) return <p className="callout callout-error" role="alert">Couldn't load projects: {error}</p>;
   if (!rows) return <div className="loading"><span className="loading-bar" /></div>;
 
@@ -21,7 +24,7 @@ export function ProjectsView({ onOpen }: { onOpen: (project: string) => void }) 
     <ul className="projects">
       {[...projects].map(([name, list]) => (
         <li key={name}>
-          <button className="project" onClick={() => onOpen(name)}>
+          <button className="project" onClick={() => setSelected(name)}>
             <span className="project-name">{name}</span>
             <span className="project-line">{[...new Set(list.map((r) => r.provider))].map((p) => <ProviderTag key={p} provider={p} />)}</span>
             <span className="project-line">

@@ -258,3 +258,15 @@ export function randomTopic() {
 
 export const getAutostart = () => invoke<boolean>("get_autostart");
 export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
+
+export type StackRow = { tool: string; version: string; why: string; source: string; date: string };
+export type DecisionRecord = { file: string; number: number; title: string; status: string; date: string };
+export type ProjectBlueprint = {
+  folder_found: boolean;
+  has_blueprint: boolean;
+  diagram: import("./components/blueprintLayout").Diagram | null;
+  diagram_error: string | null;
+  stack: StackRow[];
+  decisions: DecisionRecord[];
+};
+export const projectBlueprint = (project: string) => invoke<ProjectBlueprint>("project_blueprint", { project });

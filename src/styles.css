@@ -635,3 +635,19 @@ button:disabled { opacity: 0.5; cursor: default; filter: none; }
 .recap-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A select is as wide as its longest option; the row only has room for the word. */
 select.mute { width: 62px; }
+
+.project-page { display: flex; flex-direction: column; gap: 14px; }
+.project-title { font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.bp-diagram { width: 100%; max-height: 520px; }
+.bp-node { fill: var(--card); stroke: var(--accent); stroke-width: 1.5; }
+.bp-external { stroke: var(--muted); stroke-dasharray: 5 4; }
+.bp-group { fill: none; stroke: var(--border-strong); stroke-dasharray: 3 3; }
+.bp-group-title { fill: var(--muted); font-size: 11px; }
+.bp-edge { stroke: var(--muted); stroke-width: 1.3; }
+.bp-arrowhead { fill: var(--muted); }
+.bp-edge-label { fill: var(--muted); font-size: 10.5px; }
+.bp-label { fill: currentColor; font-size: 12px; }
+.bp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bp-table th, .bp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.bp-table th { color: var(--muted); font-weight: 600; }
+.bp-decisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
