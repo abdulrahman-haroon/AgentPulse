@@ -60,7 +60,7 @@ export default function Dashboard() {
     <div className="app">
       <nav className="sidebar" aria-label="Sections">
         <div className="brand">
-          <Logo size={30} />
+          <Logo size={34} />
           <span className="brand-text">
             <span className="brand-name">Jharoka</span>
             <span className="brand-sub">for AI coding agents</span>

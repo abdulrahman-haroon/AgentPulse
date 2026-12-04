@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1d2145"/>
-      <stop offset="1" stop-color="#0b0d1c"/>
+      <stop offset="0" stop-color="#323a86"/>
+      <stop offset="1" stop-color="#151a45"/>
     </linearGradient>
     <linearGradient id="arch" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#5eead4"/>
@@ -14,7 +14,8 @@
     </linearGradient>
   </defs>
   <rect x="32" y="32" width="960" height="960" rx="236" fill="url(#tile)"/>
+  <rect x="40" y="40" width="944" height="944" rx="228" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="14"/>
   <path d="M272 832V500C272 360 392 270 512 190C632 270 752 360 752 500V832Z" fill="url(#arch)"/>
-  <path d="M376 832V526C376 440 448 384 512 340C576 384 648 440 648 526V832Z" fill="#0f1230"/>
+  <path d="M376 832V526C376 440 448 384 512 340C576 384 648 440 648 526V832Z" fill="#111538"/>
   <circle cx="512" cy="600" r="46" fill="url(#light)"/>
 </svg>
