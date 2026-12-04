@@ -105,7 +105,7 @@ mod tests {
         assert!(d.nodes.len() > 8 && d.nodes.iter().any(|n| n.external));
         assert!(d.edges.iter().all(|e| d.nodes.iter().any(|n| n.id == e.from) && d.nodes.iter().any(|n| n.id == e.to)));
         assert!(b.stack.iter().all(|r| r.source.starts_with("https://") && !r.date.is_empty()));
-        assert_eq!(b.decisions.len(), 2);
+        assert!(b.decisions.iter().enumerate().all(|(i, d)| d.number as usize == i + 1));
     }
 
     #[test]

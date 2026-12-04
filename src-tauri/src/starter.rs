@@ -91,6 +91,14 @@ Do not turn off permission checks. Delete this file (JHAROKA-BRIEF.md) when step
     out
 }
 
+pub fn plain_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.len() > 2 && rest.as_bytes()[1] == b':' && rest.as_bytes()[0].is_ascii_alphabetic() => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 pub fn project_dir(path: &str) -> Result<PathBuf, String> {
     let p = Path::new(path.trim());
     if path.trim().starts_with(r"\\") || path.trim().starts_with("//") {
@@ -106,7 +114,7 @@ pub fn project_dir(path: &str) -> Result<PathBuf, String> {
         return Err("Folder names may use letters, digits, spaces, '-', '_' and '.', up to 64 characters.".into());
     }
     let parent = p.parent().filter(|d| d.is_dir()).ok_or("The parent folder does not exist.")?;
-    let parent = parent.canonicalize().map_err(|_| "The parent folder cannot be read.")?;
+    let parent = plain_path(parent.canonicalize().map_err(|_| "The parent folder cannot be read.")?);
     if parent.to_string_lossy().starts_with(r"\\?\UNC\") {
         return Err("Network folders are not supported.".into());
     }
@@ -123,7 +131,12 @@ pub fn project_dir(path: &str) -> Result<PathBuf, String> {
 pub fn prepare(dir: &Path, brief: &str) -> Result<bool, String> {
     let created = !dir.exists();
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    if let Err(e) = fs::write(dir.join(BRIEF_FILE), brief) {
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(BRIEF_FILE))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, brief.as_bytes()));
+    if let Err(e) = written {
         if created {
             let _ = fs::remove_dir(dir);
         }
@@ -226,6 +239,22 @@ mod tests {
         assert!(ok("empty").is_ok());
         fs::write(base.join("file"), "x").unwrap();
         assert!(ok("file").is_err());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn verbose_drive_prefix_is_dropped_but_other_paths_are_kept() {
+        assert_eq!(plain_path(PathBuf::from(r"\\?\C:\work\app")), PathBuf::from(r"C:\work\app"));
+        assert_eq!(plain_path(PathBuf::from(r"\\?\UNC\srv\share")), PathBuf::from(r"\\?\UNC\srv\share"));
+        assert_eq!(plain_path(PathBuf::from("/home/me")), PathBuf::from("/home/me"));
+    }
+
+    #[test]
+    fn existing_brief_is_never_overwritten() {
+        let base = scratch("exist");
+        fs::write(base.join(BRIEF_FILE), "mine").unwrap();
+        assert!(prepare(&base, "new").is_err());
+        assert_eq!(fs::read_to_string(base.join(BRIEF_FILE)).unwrap(), "mine");
         let _ = fs::remove_dir_all(base);
     }
 
