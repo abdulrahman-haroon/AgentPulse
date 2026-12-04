@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
-import { money, since } from "./format";
 import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon, PlusIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
@@ -15,17 +14,18 @@ import { StartView } from "./views/StartView";
 import { UpdatesCard } from "./components/UpdatesCard";
 
 const PAGES = [
-  { id: "live", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
-  { id: "sessions", label: "Sessions", icon: <ListIcon />, subtitle: "Find, organize and hand off your conversations" },
-  { id: "start", label: "New project", icon: <PlusIcon />, subtitle: "Describe an idea; your agent researches, proposes and sets up the repo" },
-  { id: "projects", label: "Projects", icon: <FolderIcon />, subtitle: "Every agent's work, grouped by project" },
-  { id: "graph", label: "Graph", icon: <GraphIcon />, subtitle: "Projects, sessions and sub-agents, connected" },
-  { id: "insights", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
-  { id: "recap", label: "Recap", icon: <CheckIcon size={18} />, subtitle: "What got done on a day, and how long it waited for you" },
-  { id: "history", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
-  { id: "setup", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts and startup" },
-  { id: "updates", label: "Updates", icon: <RefreshIcon />, subtitle: "Your version of Jharoka and new releases" },
+  { id: "live", group: "Watch", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
+  { id: "sessions", group: "Watch", label: "Sessions", icon: <ListIcon />, subtitle: "Find, organize and hand off your conversations" },
+  { id: "recap", group: "Watch", label: "Recap", icon: <CheckIcon size={18} />, subtitle: "What got done on a day, and how long it waited for you" },
+  { id: "start", group: "Build", label: "New project", icon: <PlusIcon />, subtitle: "Describe an idea; your agent researches, proposes and sets up the repo" },
+  { id: "projects", group: "Build", label: "Projects", icon: <FolderIcon />, subtitle: "Every agent's work, grouped by project" },
+  { id: "graph", group: "Build", label: "Graph", icon: <GraphIcon />, subtitle: "Projects, sessions and sub-agents, connected" },
+  { id: "insights", group: "Analyze", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
+  { id: "history", group: "Analyze", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
+  { id: "setup", group: "System", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts and startup" },
+  { id: "updates", group: "System", label: "Updates", icon: <RefreshIcon />, subtitle: "Your version of Jharoka and new releases" },
 ] as const;
+const MAIN_GROUPS = ["Watch", "Build", "Analyze"] as const;
 type PageId = (typeof PAGES)[number]["id"];
 
 export default function Dashboard() {
@@ -35,7 +35,7 @@ export default function Dashboard() {
   const [project, setProject] = useState("");
   // A session picked on the Graph page, prefilled in the Sessions search.
   const [query, setQuery] = useState("");
-  const { data, error, updatedAt } = useDashboard(fast ? 1500 : 4000);
+  const { data, error } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
   useEffect(() => setFast(!!data && (data.approvals.length > 0 || data.replies.some((r) => r.status === "running"))), [data]);
   const [hooks, setHooks] = useState<HookStatus | null>(null);
@@ -66,35 +66,52 @@ export default function Dashboard() {
             <span className="brand-sub">for AI coding agents</span>
           </span>
         </div>
-        {PAGES.map((p) => (
-          <button
-            key={p.id}
-            className={`nav ${page === p.id ? "nav-on" : ""}`}
-            aria-current={page === p.id ? "page" : undefined}
-            onClick={() => {
-              setProject("");
-              setQuery("");
-              setPage(p.id);
-            }}
-          >
-            {p.icon}
-            <span className="nav-label">{p.label}</span>
-            {p.id === "live" && needs > 0 && <span className="nav-count">{needs}</span>}
-            {p.id === "updates" && update?.available && <span className="nav-count nav-update" title={`Version ${update.available} available`}>1</span>}
-          </button>
+        {MAIN_GROUPS.map((group) => (
+          <div className="nav-group" key={group} role="group" aria-label={group}>
+            <span className="nav-heading">{group}</span>
+            {PAGES.filter((p) => p.group === group).map((p) => (
+              <button
+                key={p.id}
+                className={`nav ${page === p.id ? "nav-on" : ""}`}
+                aria-current={page === p.id ? "page" : undefined}
+                onClick={() => {
+                  setProject("");
+                  setQuery("");
+                  setPage(p.id);
+                }}
+              >
+                {p.icon}
+                <span className="nav-label">{p.label}</span>
+                {p.id === "live" && needs > 0 && <span className="nav-count">{needs}</span>}
+              </button>
+            ))}
+          </div>
         ))}
         <div className="sidebar-foot">
           {data && (
-            <div className="side-card">
-              <span className="side-label">Today</span>
-              <span className="side-value">{money(data.today_cost)}</span>
-              <span className={`side-status ${needs ? "side-needs" : data.working + data.agents_running ? "side-busy" : ""}`}>{status}</span>
+            <div className={`side-status ${needs ? "side-needs" : data.working + data.agents_running ? "side-busy" : ""}`} role="status">
+              <span className={`dot ${needs ? "dot-needs_you" : data.working + data.agents_running ? "dot-working" : ""}`} />
+              <span>{status}</span>
             </div>
           )}
-          <button className="nav" onClick={() => toggleWidget()}>
-            <PinIcon />
-            <span className="nav-label">Floating widget</span>
-          </button>
+          <div className="foot-row">
+            {PAGES.filter((p) => p.group === "System").map((p) => (
+              <button
+                key={p.id}
+                className={`foot-btn ${page === p.id ? "foot-on" : ""}`}
+                aria-current={page === p.id ? "page" : undefined}
+                title={p.label}
+                aria-label={p.label}
+                onClick={() => setPage(p.id)}
+              >
+                {p.icon}
+                {p.id === "updates" && update?.available && <span className="foot-badge" title={`Version ${update.available} available`} />}
+              </button>
+            ))}
+            <button className="foot-btn" title="Floating widget" aria-label="Floating widget" onClick={() => toggleWidget()}>
+              <PinIcon />
+            </button>
+          </div>
         </div>
       </nav>
 
@@ -104,11 +121,6 @@ export default function Dashboard() {
             <h1>{current.label}</h1>
             <p className="muted">{current.subtitle}</p>
           </div>
-          {updatedAt && (
-            <span className="live-pill" title="Refreshes every few seconds">
-              <span className="live-dot" /> Live · {since(updatedAt.toISOString())} ago
-            </span>
-          )}
         </header>
 
         {error && <p className="callout callout-error" role="alert">Couldn't read usage: {error}</p>}
