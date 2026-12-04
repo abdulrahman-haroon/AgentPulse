@@ -107,7 +107,7 @@ mark { background: color-mix(in srgb, var(--needs) 35%, transparent); color: inh
   display: flex; flex-direction: column; gap: 2px;
 }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 20px; }
-.logo { flex: none; border-radius: 25%; box-shadow: 0 6px 18px -6px rgba(129, 140, 248, 0.55); }
+.logo { flex: none; border-radius: 25%; box-shadow: 0 6px 18px -6px rgba(251, 191, 94, 0.45); }
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
 .brand-name { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 700; font-size: 15.5px; letter-spacing: -0.015em; }
 .brand-sub { font-size: 11.5px; color: var(--muted); }
@@ -122,6 +122,8 @@ mark { background: color-mix(in srgb, var(--needs) 35%, transparent); color: inh
 .nav:hover { background: var(--card-2); color: var(--ink); }
 .nav-on, .nav-on:hover { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); }
 .nav-on svg { color: var(--accent); }
+.nav { position: relative; }
+.nav-on::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); background-size: 100% 300%; }
 .nav-count {
   margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px;
   background: var(--needs); color: #1a1205; font-size: 12px; font-weight: 700; text-align: center;
