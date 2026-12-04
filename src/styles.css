@@ -16,7 +16,7 @@
 
   --accent: #8b7cf6;                 /* single series color + primary actions */
   --accent-soft: rgba(139, 124, 246, 0.15);
-  --brand: linear-gradient(90deg, #22d3ee, #818cf8 50%, #e879f9);
+  --brand: linear-gradient(90deg, #2dd4bf, #818cf8 55%, #fbbf5e);
   /* Status colors, also used by the tray icon. Never alone: always with an icon or label. */
   --working: #38bdf8;
   --working-soft: rgba(56, 189, 248, 0.13);
