@@ -5,8 +5,10 @@ import { money } from "../format";
 import { SessionCard } from "../components/SessionCard";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { LimitBars } from "../components/Charts";
+import { ProviderTag } from "../components/Agents";
 import { AgentsIcon, AlertIcon, PulseIcon, SpinIcon, SparkIcon } from "../components/Icons";
 
+const ORDER = ["claude", "copilot", "codex"] as const;
 const GROUPS = [
   { id: "needs", label: "Needs you", hint: "Asked a question or waiting for permission", states: ["needs_you"], dot: "needs_you" },
   { id: "done", label: "Finished", hint: "Replied and waiting for your next message", states: ["done"], dot: "done" },
@@ -24,7 +26,7 @@ function Kpi({ label, value, note, tone, icon }: { label: string; value: React.R
   );
 }
 
-export function LiveView({ data, hooksMissing, onSettings }: { data: Dashboard; hooksMissing: boolean; onSettings: () => void }) {
+export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { data: Dashboard; hooksMissing: boolean; statusLineOn: boolean; onSettings: () => void }) {
   const now = Date.now();
   const delta = data.today_cost - data.yesterday_cost_by_now;
   const replies = new Map(data.replies.map((r) => [r.session_id, r]));
@@ -42,6 +44,9 @@ export function LiveView({ data, hooksMissing, onSettings }: { data: Dashboard; 
     const t = setInterval(check, 30_000);
     return () => clearInterval(t);
   }, []);
+  const noteNeeded = data.sessions.some((s) => s.provider === "claude") && !data.limits.some((l) => l.provider === "claude");
+  const claudeNote = noteNeeded ? <ClaudeLimitNote data={data} statusLineOn={statusLineOn} onSettings={onSettings} /> : null;
+  const providers = new Set(data.sessions.map((s) => s.provider)).size;
   const titleOf = (id: string) => data.sessions.find((s) => s.id === id)?.title ?? "another session";
   return (
     <>
@@ -71,6 +76,20 @@ export function LiveView({ data, hooksMissing, onSettings }: { data: Dashboard; 
         <Kpi label="Burn rate" icon={<PulseIcon size={14} />} value={<>{money(data.burn_rate_per_hour)}<small>/h</small></>} note="last 60 minutes" />
       </section>
 
+      {((hooksMissing && !hintHidden) || claudeNote) && (
+        <section className="attention" aria-label="Needs setup">
+          {hooksMissing && !hintHidden && (
+            <div className="attention-item" role="note">
+              <AlertIcon size={16} />
+              <span className="attention-text"><strong>Claude Code hooks are not connected.</strong> States are guessed from logs; connect for instant, exact states and "needs you" alerts.</span>
+              <button type="button" className="primary" onClick={onSettings}>Connect</button>
+              <button type="button" className="ghost" onClick={hideHint}>Dismiss</button>
+            </div>
+          )}
+          {claudeNote}
+        </section>
+      )}
+
       {data.limits.length > 0 && (
         <section className="card">
           <div className="card-head">
@@ -78,19 +97,7 @@ export function LiveView({ data, hooksMissing, onSettings }: { data: Dashboard; 
             <span className="muted small-inline">from the agents themselves; Copilot is an estimate</span>
           </div>
           <LimitBars limits={data.limits} now={now} />
-          <ClaudeLimitNote data={data} />
         </section>
-      )}
-      {data.limits.length === 0 && <section className="card"><ClaudeLimitNote data={data} /></section>}
-
-      {hooksMissing && !hintHidden && (
-        <div className="info-bar" role="note">
-          <span>Claude Code hooks are not connected, so states are inferred from the logs. Connect them for instant, exact states and "needs you" alerts.</span>
-          <span className="info-actions">
-            <button type="button" className="primary" onClick={onSettings}>Connect</button>
-            <button type="button" className="ghost" onClick={hideHint}>Dismiss</button>
-          </span>
-        </div>
       )}
 
       {data.sessions.length === 0 ? (
@@ -111,7 +118,14 @@ export function LiveView({ data, hooksMissing, onSettings }: { data: Dashboard; 
                 <span className="live-group-hint">{g.hint}</span>
               </header>
               <div className="live-list">
-                {list.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
+                {ORDER.flatMap((p) => {
+                  const rows = list.filter((s) => s.provider === p);
+                  if (rows.length === 0) return [];
+                  return [
+                    providers > 1 && <div key={`h-${p}`} className="live-sub"><ProviderTag provider={p} /><span>{rows.length}</span></div>,
+                    ...rows.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />),
+                  ];
+                })}
               </div>
             </section>
           );

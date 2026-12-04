@@ -35,6 +35,7 @@ export default function Dashboard() {
   const [project, setProject] = useState("");
   // A session picked on the Graph page, prefilled in the Sessions search.
   const [query, setQuery] = useState("");
+  const [setupTab, setSetupTab] = useState<"general" | "agents">("general");
   const [openProject, setOpenProject] = useState<string | null>(null);
   const { data, error } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
@@ -49,6 +50,7 @@ export default function Dashboard() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   useEffect(() => { if (autoCheckEnabled()) checkUpdate().then(setUpdate).catch(() => {}); }, []);
 
+  const setupNeeded = !!hooks && hooks.missing.length > 0;
   const current = PAGES.find((p) => p.id === page)!;
   const needs = data ? Math.max(data.needs_you, data.approvals.length) : 0;
   const status = !data ? "" : [
@@ -104,9 +106,13 @@ export default function Dashboard() {
                 aria-current={page === p.id ? "page" : undefined}
                 title={p.label}
                 aria-label={p.label}
-                onClick={() => setPage(p.id)}
+                onClick={() => {
+                  setSetupTab("general");
+                  setPage(p.id);
+                }}
               >
                 {p.icon}
+                {p.id === "setup" && setupNeeded && <span className="foot-badge" title="Setup needs attention" />}
                 {p.id === "updates" && update?.available && <span className="foot-badge" title={`Version ${update.available} available`} />}
               </button>
             ))}
@@ -127,7 +133,7 @@ export default function Dashboard() {
 
         {error && <p className="callout callout-error" role="alert">Couldn't read usage: {error}</p>}
         {page === "setup" ? (
-          <SetupView status={hooks} setStatus={setHooks} recheck={recheck} sources={data?.sources ?? []} />
+          <SetupView initialTab={setupTab} status={hooks} setStatus={setHooks} recheck={recheck} sources={data?.sources ?? []} />
         ) : page === "updates" ? (
           <UpdatesCard initial={update} />
         ) : page === "sessions" ? (
@@ -157,7 +163,7 @@ export default function Dashboard() {
             <p className="muted">Reading your agent history… the first load can take a few seconds.</p>
           </div>
         ) : page === "live" ? (
-          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} onSettings={() => setPage("setup")} />
+          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} />
         ) : page === "insights" ? (
           <InsightsView data={data} />
         ) : (

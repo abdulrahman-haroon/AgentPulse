@@ -39,10 +39,10 @@ const TABS: [Tab, string, string][] = [
   ["privacy", "Privacy and history", "What is stored, what is not"],
 ];
 
-type Props = { status: HookStatus | null; setStatus: (s: HookStatus) => void; recheck: () => void; sources: Source[] };
+type Props = { initialTab?: Tab; status: HookStatus | null; setStatus: (s: HookStatus) => void; recheck: () => void; sources: Source[] };
 
-export function SetupView({ status, setStatus, recheck, sources }: Props) {
-  const [tab, setTab] = useState<Tab>("general");
+export function SetupView({ initialTab = "general", status, setStatus, recheck, sources }: Props) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
