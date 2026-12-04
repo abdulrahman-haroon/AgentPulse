@@ -45,12 +45,12 @@ export function HistoryView({ data }: { data: Dashboard }) {
         <DailyBars days={days} />
       </section>
 
-      <div className="two-col">
+      <div className="history-grid">
         <section className="card">
           <h2 className="card-title">Top projects · 30 days</h2>
           <RankedBars items={data.projects} empty="No project activity yet." />
         </section>
-        <section className="card">
+        <section className="card heat-card">
           <h2 className="card-title">When you work · 30 days</h2>
           <Heatmap grid={data.heatmap} />
         </section>
