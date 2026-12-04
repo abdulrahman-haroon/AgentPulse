@@ -666,3 +666,28 @@ select.mute { width: 62px; }
 .repo-agents { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .repo-agent-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .repo-agent-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+
+.stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat-label { display: block; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
+.stat-value { font-family: var(--display); font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stat-big { font-size: 34px; margin: 2px 0 8px; }
+.stat-note { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.stats .stat { padding: 16px 22px; }
+.stats .stat + .stat { border-left: 1px solid var(--border); }
+@media (max-width: 1000px) { .stats { grid-template-columns: repeat(2, 1fr); } .stats .stat:nth-child(3) { border-left: 0; } .stats .stat:nth-child(n + 3) { border-top: 1px solid var(--border); } }
+.ins-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 18px; }
+@media (max-width: 1100px) { .ins-top { grid-template-columns: 1fr; } }
+.ins-hero { display: flex; flex-direction: column; gap: 14px; }
+.ins-hero-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ins-hero .hero-value { display: block; font-size: 44px; margin-top: 2px; }
+.ins-chart { display: flex; flex-direction: column; gap: 6px; }
+.ins-side { display: flex; flex-direction: column; gap: 4px; }
+.ins-list { margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.ins-list div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.ins-list div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ins-list dt { color: var(--muted); }
+.ins-list dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.delta { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--card-3); color: var(--ink-2); }
+.delta-up { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); }
+.delta-down { background: var(--done-soft); color: var(--done); }

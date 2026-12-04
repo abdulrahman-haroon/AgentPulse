@@ -66,10 +66,10 @@ function niceMax(v: number) {
 }
 
 /** Daily cost columns with a hover tooltip and a screen-reader table. */
-export function DailyBars({ days }: { days: DayPoint[] }) {
+export function DailyBars({ days, height = 200 }: { days: DayPoint[]; height?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const H = 200, top = 8, bottom = 24, left = 48;
+  const H = height, top = 8, bottom = 24, left = 48;
   const plotW = Math.max(0, width - left);
   const plotH = H - top - bottom;
   const max = niceMax(Math.max(...days.map((d) => d.cost)));
@@ -128,16 +128,17 @@ export function DailyBars({ days }: { days: DayPoint[] }) {
 }
 
 /** Ranked horizontal bars (HTML, so labels never collide). One series, one color. */
-export function RankedBars({ items, empty }: { items: NameValue[]; empty: string }) {
+export function RankedBars({ items, empty, share = false }: { items: NameValue[]; empty: string; share?: boolean }) {
   if (items.length === 0) return <p className="muted">{empty}</p>;
   const max = Math.max(...items.map((i) => i.cost), 0.0001);
+  const total = items.reduce((s, i) => s + i.cost, 0) || 1;
   return (
     <ul className="ranked">
       {items.map((i) => (
         <li key={i.name} title={`${i.name}: ${money(i.cost)} · ${tokens(i.tokens)} tokens`}>
           <div className="ranked-row">
             <span className="ranked-name">{i.name}</span>
-            <span className="ranked-value">{money(i.cost)}</span>
+            <span className="ranked-value">{money(i.cost)}{share && <span className="muted"> · {Math.round((i.cost / total) * 100)}%</span>}</span>
           </div>
           <div className="track">
             <div className="track-fill" style={{ width: `${Math.max(1, (i.cost / max) * 100)}%` }} />
