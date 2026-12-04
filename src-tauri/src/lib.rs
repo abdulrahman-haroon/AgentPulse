@@ -451,6 +451,18 @@ fn project_folder(state: &AppState, project: &str) -> Result<Option<String>, Str
         .map(|m| m.cwd.clone()))
 }
 
+/// The folder "Map this repo" would use, shown to the user before they confirm.
+#[tauri::command]
+async fn map_target(app: AppHandle, project: String) -> Result<String, String> {
+    blocking(app, move |state| {
+        let folder = project_folder(state, &project)?.ok_or("This project's folder is unknown.")?;
+        let dir = starter::existing_dir(&folder)?;
+        starter::mappable(&dir)?;
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// The mapping prompt, for "Copy prompt" on a project without a blueprint.
 #[tauri::command]
 fn map_prompt() -> String {
@@ -464,6 +476,7 @@ async fn map_project(app: AppHandle, project: String, agent: actions::StartAgent
     blocking(app, move |state| {
         let folder = project_folder(state, &project)?.ok_or("This project's folder is unknown.")?;
         let dir = starter::existing_dir(&folder)?;
+        starter::mappable(&dir)?;
         let exe = actions::agent_available(agent)?;
         let created = starter::prepare(&dir, &starter::map_brief())?;
         if let Err(e) = actions::start_agent(agent, &exe, &dir) {
@@ -1184,6 +1197,7 @@ pub fn run() {
             project_blueprint,
             start_prompt,
             map_prompt,
+            map_target,
             map_project,
             start_project,
             delete_saved_copies,

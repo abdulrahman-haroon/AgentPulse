@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { mapProject, mapPrompt, type StartAgent } from "../api";
+import { mapProject, mapPrompt, mapTarget, type StartAgent } from "../api";
 
 const AGENTS: [StartAgent, string][] = [["claude", "Claude Code"], ["codex", "Codex"], ["copilot", "Copilot"]];
 
 export function MapRepo({ project }: { project: string }) {
   const [agent, setAgent] = useState<StartAgent>("claude");
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const label = AGENTS.find((a) => a[0] === agent)![1];
@@ -19,7 +19,16 @@ export function MapRepo({ project }: { project: string }) {
       setMessage({ ok: false, text: String(e) });
     } finally {
       setBusy(false);
-      setConfirming(false);
+      setConfirming(null);
+    }
+  };
+
+  const review = async () => {
+    setMessage(null);
+    try {
+      setConfirming(await mapTarget(project));
+    } catch (e) {
+      setMessage({ ok: false, text: String(e) });
     }
   };
 
@@ -37,15 +46,15 @@ export function MapRepo({ project }: { project: string }) {
       {message && <p className={message.ok ? "callout" : "callout callout-error"} role={message.ok ? "status" : "alert"}>{message.text}</p>}
       {confirming ? (
         <div className="callout" role="alert">
-          <p>{label} opens in a new window in this project's folder and may add a <code>blueprint/</code> folder. It asks before running anything.</p>
+          <p>{label} opens in a new window in <strong>{confirming}</strong> and may add a <code>blueprint/</code> folder. It asks before running anything.</p>
           <div className="composer-buttons">
             <button type="button" className="primary" disabled={busy} onClick={() => run(async () => `Started ${label} in ${await mapProject(project, agent)}. The blueprint shows here once it is written.`)}>Map with {label}</button>
-            <button type="button" className="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => setConfirming(null)}>Cancel</button>
           </div>
         </div>
       ) : (
         <div className="composer-buttons">
-          <button type="button" className="primary" disabled={busy} onClick={() => setConfirming(true)}>Map with {label}</button>
+          <button type="button" className="primary" disabled={busy} onClick={review}>Map with {label}</button>
           <button type="button" className="ghost" disabled={busy} onClick={() => run(async () => { await navigator.clipboard.writeText(await mapPrompt()); return "Prompt copied. Paste it into any agent, opened in this project's folder."; })}>Copy prompt</button>
         </div>
       )}

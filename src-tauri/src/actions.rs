@@ -122,11 +122,12 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// leak into the processes we launch. User config (CLAUDE_CONFIG_DIR) and auth (ANTHROPIC_*) stay.
 fn is_inherited_session_var(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    n == "CLAUDECODE" || n == "CLAUDE_PID" || n.starts_with("CLAUDE_CODE_") || n.starts_with("CLAUDE_AGENT_SDK")
+    n == "CLAUDECODE" || n == "CLAUDE_PID" || n == "COPILOT_ALLOW_ALL" || n.starts_with("CLAUDE_CODE_") || n.starts_with("CLAUDE_AGENT_SDK")
 }
 
 fn command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
+    cmd.env("NoDefaultCurrentDirectoryInExePath", "1");
     for (k, _) in std::env::vars_os() {
         if is_inherited_session_var(&k.to_string_lossy()) {
             cmd.env_remove(k);

@@ -30,6 +30,7 @@
     "allow-project-blueprint",
     "allow-start-prompt",
     "allow-map-prompt",
+    "allow-map-target",
     "allow-map-project",
     "allow-start-project",
     "allow-delete-saved-copies",

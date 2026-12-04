@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-map-target"
+description = "Enables the map_target command without any pre-configured scope."
+commands.allow = ["map_target"]
+
+[[permission]]
+identifier = "deny-map-target"
+description = "Denies the map_target command without any pre-configured scope."
+commands.deny = ["map_target"]

@@ -38,7 +38,7 @@ pub fn read_text(root: &Path, path: &Path) -> Option<String> {
 pub fn read_blueprint(folder: &Path) -> Blueprint {
     let mut out = read_parts(folder);
     if out.folder_found && !out.has_blueprint {
-        let root = folder.canonicalize().unwrap_or_default();
+        let Ok(root) = folder.canonicalize() else { return out };
         let name = crate::logs::project_name(&folder.to_string_lossy());
         if let Some((diagram, detected)) = crate::scan::for_folder(&root, &name) {
             out.sketch = Some(diagram);

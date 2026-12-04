@@ -278,5 +278,6 @@ export type StartAnswers = { idea: string; platforms: string[]; experience: stri
 export const startPrompt = (answers: StartAnswers) => invoke<string>("start_prompt", { answers });
 export const startProject = (answers: StartAnswers, folder: string, agent: StartAgent) =>
   invoke<string>("start_project", { answers, folder, agent });
+export const mapTarget = (project: string) => invoke<string>("map_target", { project });
 export const mapPrompt = () => invoke<string>("map_prompt");
 export const mapProject = (project: string, agent: StartAgent) => invoke<string>("map_project", { project, agent });

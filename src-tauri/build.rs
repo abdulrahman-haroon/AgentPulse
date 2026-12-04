@@ -30,6 +30,7 @@ fn main() {
         "project_blueprint",
         "start_prompt",
         "map_prompt",
+        "map_target",
         "map_project",
         "start_project",
         "delete_saved_copies",

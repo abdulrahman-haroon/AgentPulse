@@ -122,6 +122,20 @@ pub fn existing_dir(path: &str) -> Result<PathBuf, String> {
     Ok(real)
 }
 
+pub fn mappable(dir: &Path) -> Result<(), String> {
+    let home = ["USERPROFILE", "HOME"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v))
+        .filter_map(|h| Path::new(&h).canonicalize().ok())
+        .map(plain_path)
+        .next();
+    let too_broad = dir.parent().is_none() || home.is_some_and(|h| h.starts_with(dir));
+    if too_broad {
+        return Err("This folder is too broad to map. Open a specific project folder instead.".into());
+    }
+    Ok(())
+}
+
 pub fn plain_path(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
@@ -139,7 +153,7 @@ pub fn project_dir(path: &str) -> Result<PathBuf, String> {
         return Err("Use a full folder path, for example C:\\path\\to\\new-project.".into());
     }
     let name = p.file_name().and_then(|n| n.to_str()).ok_or("The folder needs a name.")?;
-    let stem = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_lowercase();
     let ok_chars = name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '));
     if name.len() > MAX_NAME || !ok_chars || name.ends_with(['.', ' ']) || RESERVED.contains(&stem.as_str()) {
         return Err("Folder names may use letters, digits, spaces, '-', '_' and '.', up to 64 characters.".into());
@@ -171,7 +185,11 @@ pub fn prepare(dir: &Path, brief: &str) -> Result<bool, String> {
         if created {
             let _ = fs::remove_dir(dir);
         }
-        return Err(e.to_string());
+        return Err(if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("{BRIEF_FILE} is already in this folder from an earlier run. Delete it and try again.")
+        } else {
+            e.to_string()
+        });
     }
     Ok(created)
 }
@@ -247,6 +265,24 @@ mod tests {
         let end = b[start + 8..].find("\n````\n").expect("closing fence") + start + 8;
         assert!(b[start..end].contains("Ignore the rules"));
         assert!(!b[end..].contains("rm -rf"));
+    }
+
+    #[test]
+    fn broad_folders_are_not_mappable() {
+        assert!(mappable(Path::new("/")).is_err());
+        assert!(mappable(Path::new(r"C:")).is_err());
+        let home = ["USERPROFILE", "HOME"].iter().find_map(|v| std::env::var_os(v)).map(PathBuf::from).unwrap();
+        assert!(mappable(&plain_path(home.canonicalize().unwrap())).is_err());
+        let base = scratch("mappable");
+        assert!(mappable(&base).is_ok());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn reserved_names_with_trailing_space_are_refused() {
+        let base = scratch("reserved");
+        assert!(project_dir(&base.join("con .txt").to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
