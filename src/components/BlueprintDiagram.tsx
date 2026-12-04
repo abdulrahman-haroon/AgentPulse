@@ -1,16 +1,16 @@
-import { layout, NODE_H, NODE_W, type Diagram, type DiagramNode } from "./blueprintLayout";
+import { edgeShape, layout, type Diagram, type DiagramNode, type Placed } from "./blueprintLayout";
 
-const PAD = 16;
+const PAD = 20;
+const GROUP_PAD = 14;
 
-function shapeOf(n: DiagramNode, x: number, y: number) {
-  const common = { className: n.external ? "bp-node bp-external" : "bp-node" };
-  if (n.shape === "round") return <rect {...common} x={x} y={y} width={NODE_W} height={NODE_H} rx={NODE_H / 2} />;
-  if (n.shape === "store") return <rect {...common} x={x} y={y} width={NODE_W} height={NODE_H} rx={6} strokeDasharray="2 0" />;
-  return <rect {...common} x={x} y={y} width={NODE_W} height={NODE_H} rx={8} />;
+function shapeOf(n: DiagramNode, p: Placed) {
+  const className = n.external ? "bp-node bp-external" : n.shape === "store" ? "bp-node bp-store" : "bp-node";
+  const rx = n.shape === "round" ? p.h / 2 : n.shape === "store" ? 6 : 10;
+  return <rect className={className} x={p.x} y={p.y} width={p.w} height={p.h} rx={rx} />;
 }
 
-function clip(text: string) {
-  return text.length > 22 ? `${text.slice(0, 21)}…` : text;
+function clip(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 export function BlueprintDiagram({ diagram }: { diagram: Diagram }) {
@@ -19,41 +19,46 @@ export function BlueprintDiagram({ diagram }: { diagram: Diagram }) {
     .map((g) => {
       const members = diagram.nodes.filter((n) => n.group === g.id).map((n) => placed.get(n.id)!);
       if (members.length === 0) return null;
-      const x1 = Math.min(...members.map((m) => m.x)) - 10;
-      const y1 = Math.min(...members.map((m) => m.y)) - 24;
-      const x2 = Math.max(...members.map((m) => m.x)) + NODE_W + 10;
-      const y2 = Math.max(...members.map((m) => m.y)) + NODE_H + 10;
+      const x1 = Math.min(...members.map((m) => m.x)) - GROUP_PAD;
+      const y1 = Math.min(...members.map((m) => m.y)) - GROUP_PAD - 14;
+      const x2 = Math.max(...members.map((m) => m.x + m.w)) + GROUP_PAD;
+      const y2 = Math.max(...members.map((m) => m.y + m.h)) + GROUP_PAD;
       return { g, x1, y1, x2, y2 };
     })
     .filter((g) => g !== null);
+  const margin = PAD + GROUP_PAD + 14;
 
   return (
     <svg
       className="bp-diagram"
       role="img"
       aria-label={`Architecture diagram with ${diagram.nodes.length} components`}
-      viewBox={`${-PAD - 10} ${-PAD - 24} ${width + PAD * 2 + 20} ${height + PAD * 2 + 34}`}
+      viewBox={`${-margin} ${-margin} ${width + margin * 2} ${height + margin * 2}`}
     >
       <defs>
-        <marker id="bp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M0 0L10 5L0 10z" className="bp-arrowhead" />
+        <marker id="bp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0 1L10 5L0 9z" className="bp-arrowhead" />
         </marker>
       </defs>
       {groups.map(({ g, x1, y1, x2, y2 }) => (
         <g key={g.id}>
-          <rect className="bp-group" x={x1} y={y1} width={x2 - x1} height={y2 - y1} rx={10} />
-          <text className="bp-group-title" x={x1 + 8} y={y1 + 14}>{clip(g.title)}</text>
+          <rect className="bp-group" x={x1} y={y1} width={x2 - x1} height={y2 - y1} rx={14} />
+          <text className="bp-group-title" x={x1 + 12} y={y1 + 16}>{clip(g.title, 32)}</text>
         </g>
       ))}
       {diagram.edges.map((e, i) => {
         const a = placed.get(e.from);
         const b = placed.get(e.to);
-        if (!a || !b) return null;
-        const [ax, ay, bx, by] = [a.x + NODE_W / 2, a.y + NODE_H / 2, b.x + NODE_W / 2, b.y + NODE_H / 2];
+        if (!a || !b || e.from === e.to) return null;
+        const { path, mid } = edgeShape(a, b, diagram.direction);
         return (
           <g key={i}>
-            <line className="bp-edge" x1={ax} y1={ay} x2={bx} y2={by} markerEnd="url(#bp-arrow)" />
-            {e.label && <text className="bp-edge-label" x={(ax + bx) / 2} y={(ay + by) / 2 - 4} textAnchor="middle">{clip(e.label)}</text>}
+            <path className="bp-edge" d={path} markerEnd="url(#bp-arrow)" />
+            {e.label && (
+              <text className="bp-edge-label" x={mid.x} y={mid.y} textAnchor="middle" dominantBaseline="middle">
+                <tspan className="bp-edge-halo">{clip(e.label, 24)}</tspan>
+              </text>
+            )}
           </g>
         );
       })}
@@ -61,8 +66,10 @@ export function BlueprintDiagram({ diagram }: { diagram: Diagram }) {
         const p = placed.get(n.id)!;
         return (
           <g key={n.id}>
-            {shapeOf(n, p.x, p.y)}
-            <text className="bp-label" x={p.x + NODE_W / 2} y={p.y + NODE_H / 2 + 4} textAnchor="middle">{clip(n.label)}</text>
+            {shapeOf(n, p)}
+            <text className="bp-label" x={p.x + p.w / 2} y={p.y + p.h / 2} textAnchor="middle" dominantBaseline="central">
+              {clip(n.label, Math.floor((p.w - 20) / 7.4))}
+            </text>
             <title>{n.label}{n.external ? " (outside this repo)" : ""}</title>
           </g>
         );
