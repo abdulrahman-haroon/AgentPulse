@@ -11,6 +11,7 @@ import { AlertsCard } from "../components/AlertsCard";
 import { PlanLimitsCard } from "../components/PlanLimitsCard";
 import { ProviderTag } from "../components/Agents";
 import { HistoryCard } from "../components/HistoryCard";
+import { AppearanceCard } from "../components/AppearanceCard";
 
 const HOW: Record<string, string> = {
   claude: "Hooks + session logs: exact live states, approvals, cost, sub-agents. Status line: your real plan usage (5-hour and weekly limits).",
@@ -28,9 +29,20 @@ const WHAT: Record<string, string> = {
   StatusLine: "plan limits (5-hour, weekly); your own status line still shows",
 };
 
+type Tab = "general" | "agents" | "notifications" | "approvals" | "limits" | "privacy";
+const TABS: [Tab, string, string][] = [
+  ["general", "General", "Appearance and startup"],
+  ["agents", "Agents and hooks", "Connect your coding agents"],
+  ["notifications", "Notifications", "Sound, alerts and your phone"],
+  ["approvals", "Approvals", "Answer permission prompts here"],
+  ["limits", "Plan limits", "Usage bars and estimates"],
+  ["privacy", "Privacy and history", "What is stored, what is not"],
+];
+
 type Props = { status: HookStatus | null; setStatus: (s: HookStatus) => void; recheck: () => void; sources: Source[] };
 
 export function SetupView({ status, setStatus, recheck, sources }: Props) {
+  const [tab, setTab] = useState<Tab>("general");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,8 +76,17 @@ export function SetupView({ status, setStatus, recheck, sources }: Props) {
   };
 
   return (
-    <>
-      {sources.length > 0 && (
+    <div className="settings">
+      <nav className="settings-tabs" aria-label="Settings sections">
+        {TABS.map(([id, label, hint]) => (
+          <button key={id} type="button" className={`settings-tab ${tab === id ? "settings-tab-on" : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+            <span className="settings-tab-name">{label}{id === "agents" && !connected && <span className="settings-flag" title="Not fully connected" />}</span>
+            <span className="settings-tab-hint">{hint}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="settings-body">
+      {tab === "agents" && sources.length > 0 && (
         <section className="card">
           <div className="card-head">
             <h2 className="card-title">Connected agents</h2>
@@ -91,7 +112,7 @@ export function SetupView({ status, setStatus, recheck, sources }: Props) {
         </section>
       )}
 
-      <section className="card">
+      {tab === "agents" && <section className="card">
         <div className="card-head">
           <h2 className="card-title">Claude Code hooks</h2>
           <span className={`pill ${connected ? "pill-ok" : "pill-warn"}`}>
@@ -141,9 +162,11 @@ export function SetupView({ status, setStatus, recheck, sources }: Props) {
         )}
         {status?.backup_path && <p className="muted small">Backup saved: <code>{status.backup_path}</code></p>}
         {error && <p className="reply-error" role="alert">{error}</p>}
-      </section>
+      </section>}
 
-      <section className="card">
+      {tab === "general" && <AppearanceCard />}
+
+      {tab === "general" && <section className="card">
         <div className="card-head">
           <h2 className="card-title">Start with Windows</h2>
           <label className="switch">
@@ -158,24 +181,28 @@ export function SetupView({ status, setStatus, recheck, sources }: Props) {
           </label>
         </div>
         <p className="muted">Starts quietly in the tray when you sign in, so notifications and the Live board are always ready.</p>
-      </section>
+      </section>}
 
-      {settings && (
+      {settings && tab === "notifications" && (
         <>
           <SoundCard sound={settings.sound} save={(sound) => savePart({ sound })} />
           <AlertsCard alerts={settings.alerts} save={(alerts) => savePart({ alerts })} />
-          <HistoryCard history={settings.history} save={(history) => savePart({ history })} />
-          <PlanLimitsCard limits={settings.limits} save={(limits) => savePart({ limits })} statusLineReady={!!status?.installed.includes("StatusLine")} />
-          <ApprovalsSettingsCard
-            approvals={settings.approvals}
-            save={(approvals) => savePart({ approvals })}
-            hookReady={!!status?.installed.includes("PermissionRequest")}
-          />
           <PhoneCard push={settings.push} save={(push) => savePart({ push })} hooksConnected={eventHooksConnected} />
         </>
       )}
+      {settings && tab === "approvals" && (
+        <ApprovalsSettingsCard
+          approvals={settings.approvals}
+          save={(approvals) => savePart({ approvals })}
+          hookReady={!!status?.installed.includes("PermissionRequest")}
+        />
+      )}
+      {settings && tab === "limits" && (
+        <PlanLimitsCard limits={settings.limits} save={(limits) => savePart({ limits })} statusLineReady={!!status?.installed.includes("StatusLine")} />
+      )}
+      {settings && tab === "privacy" && <HistoryCard history={settings.history} save={(history) => savePart({ history })} />}
 
-      <section className="card">
+      {tab === "privacy" && <section className="card">
         <h2 className="card-title">Privacy</h2>
         <ul className="plain">
           <li>Everything stays on this computer. No accounts, servers, or telemetry. Network requests happen only for the update check to GitHub (optional) and phone notifications (off unless you turn them on).</li>
@@ -183,7 +210,8 @@ export function SetupView({ status, setStatus, recheck, sources }: Props) {
           <li>Conversation text is shown only when you read, search or hand off a session. A copy is stored only while Keep history is on, and it leaves this computer only if you turn on "Include how it ended" for phone alerts.</li>
           <li>No network ports are opened; hooks talk to the app through a local file.</li>
         </ul>
-      </section>
-    </>
+      </section>}
+      </div>
+    </div>
   );
 }
