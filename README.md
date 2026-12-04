@@ -4,7 +4,7 @@
 
 **Your window over every AI coding agent and every repo.**
 
-A *jharoka* (جھروکا) is the carved balcony window of Mughal buildings, built to look out over everything below. Jharoka does that for AI-assisted coding:
+Jharoka gives you that view of AI-assisted coding:
 
 - **Watch** *(works today)*: every Claude Code, Codex and Copilot session and sub-agent on one screen, across terminals, VS Code and Visual Studio. Which ones are working, which one waits for your approval, and what each costs. A chime and a notification the moment a task finishes or needs you.
 - **Start** *(next)*: describe an idea and your agent researches today's best tools, proposes designs, and sets up the repo with CI/CD, tests and a **living blueprint** that every agent keeps up to date.
