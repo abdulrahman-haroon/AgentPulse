@@ -42,7 +42,7 @@ export function UpdatesCard({ initial }: { initial: UpdateInfo | null }) {
         <div className="confirm">
           <p><strong>Version {info.available} is available.</strong></p>
           {info.notes && <p className="reply-text">{info.notes}</p>}
-          <p className="muted">The download is checked against AgentPulse's signing key before it installs. The app restarts when it's done.</p>
+          <p className="muted">The download is checked against Jharoka's signing key before it installs. The app restarts when it's done.</p>
           <div className="confirm-actions">
             <button className="primary" disabled={state !== "idle"} onClick={install}>
               {state === "installing" ? "Installing…" : "Install and restart"}
@@ -61,7 +61,7 @@ export function UpdatesCard({ initial }: { initial: UpdateInfo | null }) {
 
       <label className="check-row">
         <input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); setAutoCheck(e.target.checked); }} />
-        Check for updates when AgentPulse starts (contacts GitHub; nothing about you or your usage is sent)
+        Check for updates when Jharoka starts (contacts GitHub; nothing about you or your usage is sent)
       </label>
     </section>
   );

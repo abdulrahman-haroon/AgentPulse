@@ -1,8 +1,10 @@
-# AgentPulse
+# Jharoka
+
+*Formerly AgentPulse. The installer, app folder and data folder still use the old name, so existing installs keep working.*
 
 **Mission control for your AI coding agents.**
 
-Running Claude Code in three terminals, Codex in a fourth, and a pile of sub-agents in the background? AgentPulse shows every session and sub-agent on one screen: which ones are working, which one is stuck waiting for your approval, and what each is costing. It chimes and notifies you the moment a task finishes or needs you, and shows trends your editor can't. Everything stays on your computer.
+Running Claude Code in three terminals, Codex in a fourth, and a pile of sub-agents in the background? Jharoka shows every session and sub-agent on one screen: which ones are working, which one is stuck waiting for your approval, and what each is costing. It chimes and notifies you the moment a task finishes or needs you, and shows trends your editor can't. Everything stays on your computer.
 
 > **Status:** early. Windows only for now. Per-user installer (no admin needed) with signed in-app updates from GitHub Releases. Works with **Claude Code** (full support), **GitHub Copilot CLI** and **OpenAI Codex CLI**.
 
@@ -34,10 +36,10 @@ In the floating widget, where it shows the current sessions:
 | **Sub-agents** | See the helpers each session started (Claude Code's Task/Agent tool, Copilot subagents): what each was asked to do, whether it runs in the background, and whether it's still running or finished. Background agents keep showing as running even after the main session's turn is over. |
 | **Plan usage** | Bars for how much of your plan you've used, with the reset time. **Claude Code**: your real 5-hour and weekly usage (and spend limit, if your plan has one), saved from what Claude Code hands its status line (Pro/Max plans; needs *Connect hooks*). **Codex**: real 5-hour and weekly usage from its logs. **Copilot**: an estimate of this month's AI credits from this computer's Copilot CLI logs, against the plan you pick in Settings. |
 | **Open** | Jump straight to a session: VS Code sessions focus their VS Code window; finished terminal sessions reopen in a new terminal with `claude --resume`. |
-| **Approve in AgentPulse** | Optional. When Claude Code asks permission to run a command or edit a file, the request appears at the top of the Live board with the **full command**, a countdown, and **Allow once** / **Deny** (with a reason Claude sees). No answer in time, or AgentPulse not running, and Claude Code shows its normal prompt. Nothing is ever auto-approved. |
-| **Quick reply** | Type a follow-up on any finished session and send it without leaving AgentPulse. It runs in the background on the session's own model, streams the answer into the card, and you choose the permissions: *Ask first*, *Allow edits*, or *Plan only*. |
+| **Approve in Jharoka** | Optional. When Claude Code asks permission to run a command or edit a file, the request appears at the top of the Live board with the **full command**, a countdown, and **Allow once** / **Deny** (with a reason Claude sees). No answer in time, or Jharoka not running, and Claude Code shows its normal prompt. Nothing is ever auto-approved. |
+| **Quick reply** | Type a follow-up on any finished session and send it without leaving Jharoka. It runs in the background on the session's own model, streams the answer into the card, and you choose the permissions: *Ask first*, *Allow edits*, or *Plan only*. |
 | **Sessions** | Every session from the last 30 days, from every agent, in one list: search titles, projects, tags, notes and what you last asked, filter by project, agent or tag, sort by recent or most expensive, then open or resume it. |
-| **Organize** | Pin, rename, tag, annotate and archive any session. Your names also show on the Live board. Stored in AgentPulse's own folder; the agents' files aren't touched. |
+| **Organize** | Pin, rename, tag, annotate and archive any session. Your names also show on the Live board. Stored in Jharoka's own folder; the agents' files aren't touched. |
 | **Read and search chats** | Read a session's conversation, or search inside all of them. |
 | **Handoff** | A Markdown brief of a session (what you asked, where the agent left off, your notes) to check and paste into another agent. |
 | **Keep history** | Off by default. Saves a copy of each conversation so it stays readable after the agent deletes its log. |
@@ -46,12 +48,12 @@ In the floating widget, where it shows the current sessions:
 | **Waiting for you** | A filter on Live showing only the sessions where it's your turn. |
 | **Insights** | Today's cost vs. yesterday at the same time, burn rate ($/hour right now), money saved by prompt caching, most expensive session, average per session and per request, cost by model and by agent. |
 | **History** | 7 or 30-day cost chart, top projects, and a weekday × hour heatmap of when you actually work with your agents. |
-| **Settings** | Which agents were found on this computer, one-click **Connect hooks** for Claude Code (backs up your settings first, touches only AgentPulse's own entries), **Alert sound**, approvals, phone notifications, and **Start with Windows**. |
+| **Settings** | Which agents were found on this computer, one-click **Connect hooks** for Claude Code (backs up your settings first, touches only Jharoka's own entries), **Alert sound**, approvals, phone notifications, and **Start with Windows**. |
 | **Updates** | Your current version, a check for new releases, one-click install, and the check-on-start option. A badge on the tab shows when a new version is out. |
 | **Recap** | Pick a day: each project's sessions, cost, agent active time, files changed (Claude Code) and an estimate of how long finished replies waited for your next message. |
 | **Heads-ups** | The dashboard warns when two active Claude Code sessions edited the same file, and plan usage shows when a limit would fill up at the current pace (an estimate). |
-| **Floating widget** | An always-on-top companion for a second monitor: sessions **grouped by agent** (collapsible, with each agent's state counts and spend today), running sub-agents, **Allow once / Deny** for approvals right in the widget, Codex plan usage inside its group, today's cost, a green "new" marker on finished sessions you haven't checked yet, and a bell to mute alert sounds. Click a session to jump to its project in VS Code (Visual Studio sessions bring their open Visual Studio window forward). **Ctrl+Shift+Alt+P** shows or hides it from anywhere while AgentPulse runs, and **Ctrl+Shift+Alt+J** jumps to the session that has waited for you longest (or else the newest finished one you haven't checked). Hover a row to mute it or dismiss it until it does something new. In its options it can shrink while all is quiet and fade until the mouse is over it. Each row shows the model. Drag its edges to make it wider or taller (**Auto height** goes back to fitting the content), collapse it to a single strip, and remembers where you put it. |
-| **Tray icon** | The AgentPulse mark, colored by status: grey = quiet, blue = something's working (including sub-agents), amber = a session needs you. A **green dot** means a task finished that you haven't checked yet; while the dashboard is open, its **taskbar button** shows a green badge with the count. Both clear when you open the dashboard, open that session, or pick it back up. The tooltip says what. |
+| **Floating widget** | An always-on-top companion for a second monitor: sessions **grouped by agent** (collapsible, with each agent's state counts and spend today), running sub-agents, **Allow once / Deny** for approvals right in the widget, Codex plan usage inside its group, today's cost, a green "new" marker on finished sessions you haven't checked yet, and a bell to mute alert sounds. Click a session to jump to its project in VS Code (Visual Studio sessions bring their open Visual Studio window forward). **Ctrl+Shift+Alt+P** shows or hides it from anywhere while Jharoka runs, and **Ctrl+Shift+Alt+J** jumps to the session that has waited for you longest (or else the newest finished one you haven't checked). Hover a row to mute it or dismiss it until it does something new. In its options it can shrink while all is quiet and fade until the mouse is over it. Each row shows the model. Drag its edges to make it wider or taller (**Auto height** goes back to fitting the content), collapse it to a single strip, and remembers where you put it. |
+| **Tray icon** | The Jharoka mark, colored by status: grey = quiet, blue = something's working (including sub-agents), amber = a session needs you. A **green dot** means a task finished that you haven't checked yet; while the dashboard is open, its **taskbar button** shows a green badge with the count. Both clear when you open the dashboard, open that session, or pick it back up. The tooltip says what. |
 | **Notifications + sound** | Native popups and a quiet chime when a task finishes or needs you: two soft notes, falling for *done* and rising for *needs you*, so you can tell them apart without looking. Works for Codex and Copilot too (from their logs). Each sound can be turned off. |
 | **Phone notifications** | Optional push to your phone through [ntfy](https://ntfy.sh) (free, open source), so you can walk away while Claude works. Off by default, private random topic with a QR code to set it up, self-hosted servers supported. Messages only say which app finished or needs you, unless you opt in to details: project, session, what you asked or the agent's question, how long it worked, cost and model. A separate opt-in adds the last 300 characters of the agent's final message. |
 | **Alerts** | All off by default: a session that may be stuck, daily / monthly / per-project budgets, plan-limit warnings, and a weekly digest. **Quiet hours** hold back sound and phone alerts, optionally letting "needs you" through. |
@@ -63,7 +65,7 @@ In the floating widget, where it shows the current sessions:
 
 ### Supported agents
 
-| Agent | How AgentPulse sees it | What you get |
+| Agent | How Jharoka sees it | What you get |
 |---|---|---|
 | **Claude Code** | Hooks + status line + session logs (`~/.claude/projects`) | Everything: exact live states, approvals, Open / Quick reply, cost, sub-agents, real plan usage |
 | **OpenAI Codex CLI** | Session logs (`~/.codex/sessions`) | Live state (from the log), finished alerts, cost estimate at OpenAI API prices, real plan usage. Built from Codex's documented-by-the-community format; not yet checked against a real install |
@@ -77,7 +79,7 @@ Planned: macOS/Linux.
 
 1. Download `AgentPulse_<version>_x64-setup.exe` from the [latest release](../../releases/latest) and run it. It installs for your user only, no admin needed. (Or build it yourself, see [Development](#6-development).)
    Windows may say *"Windows protected your PC"*: the installer isn't code-signed with a paid certificate yet. Click **More info → Run anyway**. (Updates are signed and verified by the app.) What changed in each version: [CHANGELOG](CHANGELOG.md).
-2. Open AgentPulse, go to **Settings** and click **Connect hooks…**. It shows what will change, backs up `%USERPROFILE%\.claude\settings.json`, adds one AgentPulse entry to each of the 6 hook events, and points the status line at a small wrapper that saves your plan-limit numbers and then runs your own status line (if you have one) unchanged. Your other settings and hooks are left alone; Disconnect puts your status line back.
+2. Open Jharoka, go to **Settings** and click **Connect hooks…**. It shows what will change, backs up `%USERPROFILE%\.claude\settings.json`, adds one Jharoka entry to each of the 6 hook events, and points the status line at a small wrapper that saves your plan-limit numbers and then runs your own status line (if you have one) unchanged. Your other settings and hooks are left alone; Disconnect puts your status line back.
 3. Start a new Claude Code session. The Live board now updates instantly.
 4. Optional: turn on **Start with Windows** in Settings.
 
@@ -112,15 +114,15 @@ Without hooks, everything still works, but Live states come from the logs (*Done
 Claude Code ──(6 hooks)──► hooks/notify.ps1 ──append──► %LOCALAPPDATA%\dev.agentpulse.app\events.jsonl
                                  │                                   │ (tailed every 750 ms)
                                  └─ app closed? shows a toast itself  ▼
-                                                              AgentPulse (Rust) ──► live state, tray, alerts + chime
+                                                                 Jharoka (Rust) ──► live state, tray, alerts + chime
 Claude Code ─► ~/.claude/projects/**/*.jsonl  ─┐                     ▲                 └──► dashboard + widget (React)
 Codex       ─► ~/.codex/sessions/**/*.jsonl    ├──read-only, every 2 s┘
 Copilot CLI ─► ~/.copilot/session-state/**     ─┘
 ```
 
-- **Hooks** are Claude Code's official way to run a command when something happens. They tell AgentPulse exactly when a session starts, gets a prompt, needs permission, finishes or closes.
+- **Hooks** are Claude Code's official way to run a command when something happens. They tell Jharoka exactly when a session starts, gets a prompt, needs permission, finishes or closes.
 - **Events file**: the hook writes one line per event to a local file and the app tails it. A file is used instead of a network port, so no website or other program can talk to the app.
-- **Logs**: every supported agent saves its sessions as JSONL. AgentPulse reads token counts, titles, turn starts/ends and sub-agents from them, read-only. It parses history once, then only reads new bytes, so even large log folders stay fast. A background check every 2 seconds keeps the tray current and raises "finished" (and, for Copilot, "needs you") alerts for agents that have no hooks.
+- **Logs**: every supported agent saves its sessions as JSONL. Jharoka reads token counts, titles, turn starts/ends and sub-agents from them, read-only. It parses history once, then only reads new bytes, so even large log folders stay fast. A background check every 2 seconds keeps the tray current and raises "finished" (and, for Copilot, "needs you") alerts for agents that have no hooks.
 - **Sub-agents**: Claude Code writes each sub-agent's transcript to `<session>/subagents/agent-<id>.jsonl` next to a small `.meta.json` (type, description, foreground or background, finished). A sub-agent counts as running until its meta file says finished, or its transcript has been silent for 15 minutes (it crashed or was stopped).
 - **Cost** is what the tokens would cost at API prices: Anthropic's for Claude (including cache read and write rates), OpenAI's for Codex (including cached input). Subscribers aren't billed per token; the number shows what the usage is worth. Copilot bills per request, so it shows tokens but no cost.
 - **Sound**: the chimes are synthesized by the app (no audio files) and played through Windows' own sound API, so they follow your system volume and play even when a notification banner is suppressed.
@@ -151,7 +153,7 @@ src-tauri/src/
   actions.rs              Open / Quick reply: the only code that starts processes
   hooks.rs                connect/disconnect hooks + status-line wrapper in settings.json (pure merge + safe write)
   limits.rs               Claude Code plan limits (from the status line) and the Copilot credit estimate
-  settings.rs             AgentPulse's own settings (validated, atomic save)
+  settings.rs             Jharoka's own settings (validated, atomic save)
   push.rs                 opt-in ntfy phone notifications
   pricing.rs              model prices and cost math
 src-tauri/capabilities/   exactly which commands each window may call
@@ -163,13 +165,13 @@ src-tauri/capabilities/   exactly which commands each window may call
   - the **update check** to GitHub Releases (sends nothing about you; can be turned off on the Updates page);
   - **phone notifications**, only if you turn them on: a short message to your private ntfy topic. By default it just says "Claude finished" / "Claude needs you", with no project names or code. "Include how it ended" (off by default) also sends the end of the agent's last message, which can contain code.
 - **Signed updates.** Every update is signed; the app verifies the signature against the public key built into it before installing anything.
-- **Read-only** access to agent logs (Claude Code, Codex, Copilot). The only file AgentPulse writes outside its own folder is `~/.claude/settings.json`, and only when you click Connect or Disconnect (backed up first, written atomically, other keys kept in order).
-- **Status-line wrapper.** Connect points Claude Code's status line at AgentPulse's script. It copies only the plan-limit numbers from Claude Code's input into AgentPulse's folder, then runs *your* status-line command (saved from your settings.json) exactly as Claude Code would, killing it after 10 seconds if it hangs. It never runs anything taken from the input.
-- **Conversation text** is read when you read, search or hand off a session. Nothing is indexed or sent anywhere, unless you turn on "Include how it ended" for phone notifications. With **Keep history** on (off by default), copies are written unencrypted to AgentPulse's own folder; you can delete them in Settings.
-- **No open ports.** Nothing on your network or in your browser can talk to AgentPulse.
+- **Read-only** access to agent logs (Claude Code, Codex, Copilot). The only file Jharoka writes outside its own folder is `~/.claude/settings.json`, and only when you click Connect or Disconnect (backed up first, written atomically, other keys kept in order).
+- **Status-line wrapper.** Connect points Claude Code's status line at Jharoka's script. It copies only the plan-limit numbers from Claude Code's input into Jharoka's folder, then runs *your* status-line command (saved from your settings.json) exactly as Claude Code would, killing it after 10 seconds if it hangs. It never runs anything taken from the input.
+- **Conversation text** is read when you read, search or hand off a session. Nothing is indexed or sent anywhere, unless you turn on "Include how it ended" for phone notifications. With **Keep history** on (off by default), copies are written unencrypted to Jharoka's own folder; you can delete them in Settings.
+- **No open ports.** Nothing on your network or in your browser can talk to Jharoka.
 - **Locked-down UI.** Each window can call only the app functions it needs; no file, shell or network access. Strict Content Security Policy.
 - **Approvals fail safe.** Uses Claude Code's official `PermissionRequest` hook. The hook only waits when you turned the feature on *and* the app is running; it hands the request over with a random ID and accepts exactly two answers for exactly that ID: allow once, or deny. Anything else (timeout, app closed, odd answer, error) produces no output, so Claude Code shows its normal prompt. There is no "always allow".
-- **Launching Claude Code / VS Code safely.** The UI only sends a session ID (and your reply text). Folders come from AgentPulse's own log index, session IDs must be UUIDs, programs are found on PATH by fixed name, arguments are passed without a shell, reply text goes through stdin, and Claude Code session variables inherited from a parent session are stripped. Replies never use "bypass permissions".
+- **Launching Claude Code / VS Code safely.** The UI only sends a session ID (and your reply text). Folders come from Jharoka's own log index, session IDs must be UUIDs, programs are found on PATH by fixed name, arguments are passed without a shell, reply text goes through stdin, and Claude Code session variables inherited from a parent session are stripped. Replies never use "bypass permissions".
 - Hook input is treated as untrusted data: it's re-serialized as JSON, cleaned of control characters, length-capped, and only ever shown as plain text.
 - Found a problem? See [SECURITY.md](SECURITY.md).
 
@@ -208,7 +210,7 @@ node scripts/demo-logs.mjs $env:TEMP\agentpulse-demo
 $env:CLAUDE_CONFIG_DIR = "$env:TEMP\agentpulse-demo"; $env:CODEX_HOME = "$env:TEMP\agentpulse-demo\codex"; $env:COPILOT_HOME = "$env:TEMP\agentpulse-demo\copilot"; npm run tauri dev
 ```
 
-Closing a window hides it to the tray. Use the tray menu's **Quit** to exit. Launching AgentPulse again just brings the open window forward.
+Closing a window hides it to the tray. Use the tray menu's **Quit** to exit. Launching Jharoka again just brings the open window forward.
 
 ### Releasing (maintainers)
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New name: Jharoka** (formerly AgentPulse). Jharoka is Urdu for the carved balcony window in Mughal buildings, built to look out over everything. Only the visible name changed: the installer, app folder, data folder and your settings are the same.
+
 ## 0.4.1
 
 - **Floating widget:** working, needs-you and not-yet-checked finished sessions now stand out clearly.

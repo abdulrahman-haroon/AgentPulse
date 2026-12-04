@@ -89,7 +89,7 @@ pub fn decide(map: &mut HashMap<String, Approval>, dir: &Path, request_id: &str,
     let decision = if allow {
         serde_json::json!({ "behavior": "allow" })
     } else {
-        let reason = if reason.trim().is_empty() { "Denied in AgentPulse.".to_string() } else { reason };
+        let reason = if reason.trim().is_empty() { "Denied in Jharoka.".to_string() } else { reason };
         serde_json::json!({ "behavior": "deny", "message": reason })
     };
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -108,7 +108,7 @@ pub fn clear_stale_decisions(dir: &Path) {
     }
 }
 
-/// Tracks permission prompts waiting for an answer in AgentPulse. Pure, so testable.
+/// Tracks permission prompts waiting for an answer in Jharoka. Pure, so testable.
 pub fn apply_approval(map: &mut HashMap<String, Approval>, e: &HookEvent, now: Timestamp) {
     match e.event.as_str() {
         "PermissionRequest" if crate::actions::is_uuid(&e.request_id) && e.tool_input.chars().count() <= MAX_TOOL_INPUT_CHARS => {
@@ -180,7 +180,7 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
         "Notification" => (State::NeedsYou, alert(AlertKind::NeedsYou, format!("Claude needs you: {project}"), message.clone())),
         "PermissionRequest" => {
             let tool = clean(&e.tool_name);
-            let body = format!("Allow {tool}? Approve or deny it in AgentPulse.");
+            let body = format!("Allow {tool}? Approve or deny it in Jharoka.");
             let live_msg = format!("Wants to use {tool}");
             let a = alert(AlertKind::NeedsYou, format!("Approval needed: {project}"), body);
             if !e.session_id.is_empty() {
@@ -437,7 +437,7 @@ mod tests {
         assert!(v["message"].as_str().unwrap().starts_with("not now") && v["message"].as_str().unwrap().chars().count() == 500);
         let mut map = HashMap::from([(id.to_string(), pending(30))]);
         decide(&mut map, &dir, id, false, "  ", now).unwrap();
-        assert!(read().contains("Denied in AgentPulse."));
+        assert!(read().contains("Denied in Jharoka."));
 
         // expired, unknown, or non-UUID ids are refused and write nothing
         fs::remove_dir_all(&dir).unwrap();

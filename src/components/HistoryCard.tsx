@@ -25,7 +25,7 @@ export function HistoryCard({ history, save }: { history: HistorySettings; save:
         </label>
       </div>
       <p className="muted">
-        Agents delete old logs. While this is on, AgentPulse saves a copy of each conversation (your messages and the
+        Agents delete old logs. While this is on, Jharoka saves a copy of each conversation (your messages and the
         replies, not tool output) in its own folder, so you can still read and search it. The copies are not encrypted
         and may contain anything you pasted into a chat.
       </p>

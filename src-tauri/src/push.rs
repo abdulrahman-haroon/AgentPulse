@@ -95,11 +95,11 @@ pub fn payload(p: &PushSettings, a: &Alert, d: &Details) -> Value {
         if p.include_details {
             (a.title.clone(), vec![a.body.clone()])
         } else {
-            ("AgentPulse notice".to_string(), vec!["A budget, limit, stuck or digest alert. Open AgentPulse for details.".to_string()])
+            ("Jharoka notice".to_string(), vec!["A budget, limit, stuck or digest alert. Open Jharoka for details.".to_string()])
         }
     } else if !p.include_details {
         let title = format!("{agent} {}", if done { "finished" } else { "needs you" });
-        let message = if done { "A task is done. Open AgentPulse for details." } else { "A session is waiting for your answer." };
+        let message = if done { "A task is done. Open Jharoka for details." } else { "A session is waiting for your answer." };
         (title, vec![message.to_string(), reply])
     } else {
         let title = format!("{agent} {} · {}", if done { "finished" } else { "needs you" }, a.project);
@@ -214,7 +214,7 @@ mod tests {
         let mut s = settings(false);
         s.include_reply = true;
         let body = payload(&s, &done, &details());
-        assert_eq!(body["message"], "A task is done. Open AgentPulse for details.\n\nEnded with:\nsecret reply");
+        assert_eq!(body["message"], "A task is done. Open Jharoka for details.\n\nEnded with:\nsecret reply");
         assert!(!body.to_string().contains("secret-project"));
         assert!(!payload(&s, &alert(AlertKind::NeedsYou), &details()).to_string().contains("secret reply"));
         let long = format!("{}the end", "x ".repeat(400));

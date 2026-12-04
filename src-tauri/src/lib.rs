@@ -125,7 +125,7 @@ async fn test_push(push: settings::PushSettings) -> Result<(), String> {
     };
     let mut body = push::payload(&push, &sample, &details);
     body["title"] = format!("Test: {}", body["title"].as_str().unwrap_or_default()).into();
-    body["message"] = format!("{}\n(example from AgentPulse, it's working)", body["message"].as_str().unwrap_or_default()).into();
+    body["message"] = format!("{}\n(example from Jharoka, it's working)", body["message"].as_str().unwrap_or_default()).into();
     push::send(&push, &body).await
 }
 
@@ -1005,7 +1005,7 @@ fn tray_status(live: &HashMap<String, events::Live>, logs: &HashMap<String, stat
     if agents > 0 {
         parts.push(format!("{agents} sub-agent{} running", if agents == 1 { "" } else { "s" }));
     }
-    let tip = if parts.is_empty() { "AgentPulse: all quiet".to_string() } else { format!("AgentPulse: {}", parts.join(", ")) };
+    let tip = if parts.is_empty() { "Jharoka: all quiet".to_string() } else { format!("Jharoka: {}", parts.join(", ")) };
     let color = if needs > 0 { NEEDS_YOU } else if working + agents > 0 { WORKING } else { QUIET };
     (color, tip, unchecked)
 }
@@ -1173,7 +1173,7 @@ pub fn run() {
                 }
             }
 
-            let open = MenuItem::with_id(app, "open", "Open AgentPulse", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open Jharoka", true, None::<&str>)?;
             use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
             let hotkey = app.global_shortcut().on_shortcut(WIDGET_HOTKEY, |app, _, e| {
                 if e.state == ShortcutState::Pressed {
@@ -1206,7 +1206,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&open, &widget, &jump, &quit])?;
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon(QUIET, false))
-                .tooltip("AgentPulse")
+                .tooltip("Jharoka")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
@@ -1293,8 +1293,8 @@ mod tests {
         let live = HashMap::from([("a".to_string(), l(State::NeedsYou)), ("gone".to_string(), l(State::Ended))]);
         let logs = HashMap::from([("cx".to_string(), stats::LogState { state: "working", provider: Provider::Codex, project: "p".into() })]);
         let (color, tip, badge) = tray_status(&live, &logs, &["s".into(), "gone".into()], 2);
-        assert_eq!((color, tip.as_str(), badge), (NEEDS_YOU, "AgentPulse: 1 needs you, 2 finished, not checked yet, 1 working, 1 sub-agent running", 2));
-        assert_eq!(tray_status(&HashMap::new(), &HashMap::new(), &[], 0), (QUIET, "AgentPulse: all quiet".to_string(), 0));
+        assert_eq!((color, tip.as_str(), badge), (NEEDS_YOU, "Jharoka: 1 needs you, 2 finished, not checked yet, 1 working, 1 sub-agent running", 2));
+        assert_eq!(tray_status(&HashMap::new(), &HashMap::new(), &[], 0), (QUIET, "Jharoka: all quiet".to_string(), 0));
         assert_eq!(tray_status(&HashMap::new(), &HashMap::new(), &["s".into()], 0).0, WORKING);
     }
 }

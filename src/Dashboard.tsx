@@ -22,7 +22,7 @@ const PAGES = [
   { id: "recap", label: "Recap", icon: <CheckIcon size={18} />, subtitle: "What got done on a day, and how long it waited for you" },
   { id: "history", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
   { id: "setup", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts and startup" },
-  { id: "updates", label: "Updates", icon: <RefreshIcon />, subtitle: "Your version of AgentPulse and new releases" },
+  { id: "updates", label: "Updates", icon: <RefreshIcon />, subtitle: "Your version of Jharoka and new releases" },
 ] as const;
 type PageId = (typeof PAGES)[number]["id"];
 
@@ -60,7 +60,7 @@ export default function Dashboard() {
         <div className="brand">
           <Logo size={30} />
           <span className="brand-text">
-            <span className="brand-name">AgentPulse</span>
+            <span className="brand-name">Jharoka</span>
             <span className="brand-sub">for AI coding agents</span>
           </span>
         </div>

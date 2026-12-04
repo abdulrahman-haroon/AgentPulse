@@ -59,7 +59,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: AgentPulse ${{ github.ref_name }}
+          releaseName: Jharoka ${{ github.ref_name }}
           releaseBody: "Download and run `AgentPulse_*_x64-setup.exe` (installs for your user, no admin needed). Existing installs update from inside the app."
           releaseDraft: true
           uploadUpdaterJson: true

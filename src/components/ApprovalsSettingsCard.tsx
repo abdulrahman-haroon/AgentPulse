@@ -15,9 +15,9 @@ export function ApprovalsSettingsCard({ approvals: a, save, hookReady }: Props) 
   return (
     <section className="card">
       <div className="card-head">
-        <h2 className="card-title">Approve in AgentPulse</h2>
+        <h2 className="card-title">Approve in Jharoka</h2>
         <label className="switch">
-          <input type="checkbox" role="switch" aria-label="Approve in AgentPulse" checked={a.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
+          <input type="checkbox" role="switch" aria-label="Approve in Jharoka" checked={a.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
           <span aria-hidden="true" />
         </label>
       </div>
@@ -38,7 +38,7 @@ export function ApprovalsSettingsCard({ approvals: a, save, hookReady }: Props) 
             before falling back to Claude Code's prompt.
           </label>
           <p className="muted small">
-            While it waits, the prompt doesn't appear in your terminal or VS Code. Only works while AgentPulse is
+            While it waits, the prompt doesn't appear in your terminal or VS Code. Only works while Jharoka is
             running; otherwise Claude Code asks as usual.
           </p>
         </>

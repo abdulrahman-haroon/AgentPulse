@@ -18,7 +18,7 @@ export function HistoryView({ data }: { data: Dashboard }) {
   // Every listed session (not just the selected range), saved by the webview to Downloads.
   const exportCsv = () => {
     setError(null);
-    sessionHistory().then((rows) => download("agentpulse-sessions.csv", sessionsCsv(rows))).catch((e) => setError(String(e)));
+    sessionHistory().then((rows) => download("jharoka-sessions.csv", sessionsCsv(rows))).catch((e) => setError(String(e)));
   };
 
   return (
