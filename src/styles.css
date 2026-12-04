@@ -874,3 +874,26 @@ select.mute { width: 62px; }
 .w-bell { margin-left: auto; align-self: center; }
 .w-bell-off { color: var(--needs); }
 .widget > .approval { margin: 0 10px 8px; padding: 10px 12px; gap: 6px; border-radius: 14px; }
+
+.wv-group { display: flex; flex-direction: column; gap: 6px; }
+.wv-ghead { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 9px; padding: 5px 6px; color: var(--ink-2); font-size: 12px; }
+.wv-ghead:hover { background: var(--card-3); color: var(--ink); }
+.wv-ghead svg { color: var(--muted); flex: none; }
+.wv-gname { font-size: 12.5px; font-weight: 700; letter-spacing: 0.01em; color: var(--ink); white-space: nowrap; }
+.wv-gcounts { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.wv-gtoday { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.wv-ghead .wv-prov { margin-right: 0; }
+.wv-limits { padding: 0 6px 2px; }
+.wv-item.wv-working { background: color-mix(in srgb, var(--working) 18%, var(--card-2)); box-shadow: inset 4px 0 0 var(--working), inset 0 0 0 1px color-mix(in srgb, var(--working) 55%, transparent), 0 6px 18px -10px var(--working); }
+.wv-item.wv-working:hover { background: color-mix(in srgb, var(--working) 24%, var(--card-2)); }
+.wv-item.wv-needs_you { background: color-mix(in srgb, var(--needs) 18%, var(--card-2)); box-shadow: inset 4px 0 0 var(--needs), inset 0 0 0 1px color-mix(in srgb, var(--needs) 55%, transparent), 0 6px 18px -10px var(--needs); }
+.wv-item.wv-done { background: color-mix(in srgb, var(--card-2) 70%, transparent); }
+.wv-item.wv-done .wv-title { font-weight: 550; color: var(--ink-2); }
+.wv-item.wv-done .wv-state { width: 8px; height: 8px; opacity: 0.8; }
+.wv-item.wv-new .wv-title { color: var(--ink); font-weight: 650; }
+.wv-working .wv-state { width: 12px; height: 12px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--working) 22%, transparent); }
+.wv-working .wv-title, .wv-needs_you .wv-title { font-weight: 700; color: var(--ink); }
+.wv-flag-working { background: var(--working); color: var(--page); }
+.wv-flag-working::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: currentColor; animation: w-blink 1.1s ease-in-out infinite; }
+@keyframes w-blink { 50% { opacity: 0.25; } }
+.wv-when-working { font-size: 12px; }
