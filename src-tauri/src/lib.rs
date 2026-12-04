@@ -441,20 +441,46 @@ fn start_project(answers: starter::Answers, folder: String, agent: actions::Star
     Ok(dir.to_string_lossy().into_owned())
 }
 
+fn project_folder(state: &AppState, project: &str) -> Result<Option<String>, String> {
+    let cache = state.cache.lock().map_err(|e| e.to_string())?;
+    Ok(cache
+        .meta()
+        .values()
+        .filter(|m| !m.cwd.is_empty() && project != "unknown" && logs::project_name(&m.cwd) == project)
+        .max_by_key(|m| m.last_ts)
+        .map(|m| m.cwd.clone()))
+}
+
+/// The mapping prompt, for "Copy prompt" on a project without a blueprint.
+#[tauri::command]
+fn map_prompt() -> String {
+    starter::map_brief()
+}
+
+/// Starts the chosen agent in an existing project's folder with the mapping brief. The folder comes
+/// from our own log cache; the UI sends only the project name.
+#[tauri::command]
+async fn map_project(app: AppHandle, project: String, agent: actions::StartAgent) -> Result<String, String> {
+    blocking(app, move |state| {
+        let folder = project_folder(state, &project)?.ok_or("This project's folder is unknown.")?;
+        let dir = starter::existing_dir(&folder)?;
+        let exe = actions::agent_available(agent)?;
+        let created = starter::prepare(&dir, &starter::map_brief())?;
+        if let Err(e) = actions::start_agent(agent, &exe, &dir) {
+            starter::undo(&dir, created);
+            return Err(e);
+        }
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// A project's blueprint (diagram, stack, decision records), read from its folder. The UI sends
 /// the project name; the folder comes from our own log cache. Dashboard only.
 #[tauri::command]
 async fn project_blueprint(app: AppHandle, project: String) -> Result<projectfiles::Blueprint, String> {
     blocking(app, move |state| {
-        let folder = {
-            let cache = state.cache.lock().map_err(|e| e.to_string())?;
-            cache
-                .meta()
-                .values()
-                .filter(|m| !m.cwd.is_empty() && project != "unknown" && logs::project_name(&m.cwd) == project)
-                .max_by_key(|m| m.last_ts)
-                .map(|m| m.cwd.clone())
-        };
+        let folder = project_folder(state, &project)?;
         Ok(folder.map(|f| projectfiles::read_blueprint(std::path::Path::new(&f))).unwrap_or_default())
     })
     .await
@@ -1157,6 +1183,8 @@ pub fn run() {
             edit_collisions,
             project_blueprint,
             start_prompt,
+            map_prompt,
+            map_project,
             start_project,
             delete_saved_copies,
             toggle_widget,

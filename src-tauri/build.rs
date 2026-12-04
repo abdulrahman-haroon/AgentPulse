@@ -29,6 +29,8 @@ fn main() {
         "edit_collisions",
         "project_blueprint",
         "start_prompt",
+        "map_prompt",
+        "map_project",
         "start_project",
         "delete_saved_copies",
         "toggle_widget",

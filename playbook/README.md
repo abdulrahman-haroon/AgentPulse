@@ -15,6 +15,7 @@ Run them in order. Do not skip ahead, and do not write project files before step
 | 3 | [03-propose.md](03-propose.md) | 2 or 3 designs; the user picks one |
 | 4 | [04-scaffold.md](04-scaffold.md) | The repository, tests and CI |
 | 5 | [05-record.md](05-record.md) | Decision records and the blueprint |
+| map | [06-map.md](06-map.md) | A blueprint for a repository that already exists |
 
 The files the agent creates follow [blueprint-spec.md](blueprint-spec.md).
 

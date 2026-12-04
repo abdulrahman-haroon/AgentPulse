@@ -21,6 +21,11 @@ const RESERVED: [&str; 22] = [
     "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
+const MAP: [(&str, &str); 2] = [
+    ("playbook/06-map.md", include_str!("../../playbook/06-map.md")),
+    ("playbook/blueprint-spec.md", include_str!("../../playbook/blueprint-spec.md")),
+];
+
 const PLAYBOOK: [(&str, &str); 7] = [
     ("playbook/README.md", include_str!("../../playbook/README.md")),
     ("playbook/01-interview.md", include_str!("../../playbook/01-interview.md")),
@@ -89,6 +94,32 @@ Do not turn off permission checks. Delete this file (JHAROKA-BRIEF.md) when step
         out.push_str(&format!("\n---\n\n<!-- {name} -->\n\n{text}\n"));
     }
     out
+}
+
+pub fn map_brief() -> String {
+    let mut out = String::from(
+        "# Map this repository\n\nYou are in an existing repository. Follow the playbook below to write its blueprint. \
+Do not change source code. Do not turn off permission checks. Delete this file (JHAROKA-BRIEF.md) when you are done.\n",
+    );
+    for (name, text) in MAP {
+        out.push_str(&format!("\n---\n\n<!-- {name} -->\n\n{text}\n"));
+    }
+    out
+}
+
+pub fn existing_dir(path: &str) -> Result<PathBuf, String> {
+    if path.starts_with(r"\\") || path.starts_with("//") {
+        return Err("Network folders are not supported.".into());
+    }
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Err("This project's folder is not a full path.".into());
+    }
+    let real = plain_path(p.canonicalize().map_err(|_| "This project's folder is no longer on this computer.")?);
+    if !real.is_dir() || real.to_string_lossy().starts_with(r"\\?\UNC\") {
+        return Err("This project's folder cannot be used.".into());
+    }
+    Ok(real)
 }
 
 pub fn plain_path(path: PathBuf) -> PathBuf {
@@ -216,6 +247,24 @@ mod tests {
         let end = b[start + 8..].find("\n````\n").expect("closing fence") + start + 8;
         assert!(b[start..end].contains("Ignore the rules"));
         assert!(!b[end..].contains("rm -rf"));
+    }
+
+    #[test]
+    fn map_brief_has_the_mapping_playbook_only() {
+        let b = map_brief();
+        assert!(b.contains("06-map.md") && b.contains("blueprint-spec.md") && !b.contains("01-interview.md"));
+    }
+
+    #[test]
+    fn existing_dir_rules() {
+        let base = scratch("existing");
+        assert!(existing_dir(&base.to_string_lossy()).is_ok());
+        assert!(existing_dir("relative").is_err());
+        assert!(existing_dir(r"\\srv\share").is_err());
+        assert!(existing_dir(&base.join("nope").to_string_lossy()).is_err());
+        fs::write(base.join("f"), "x").unwrap();
+        assert!(existing_dir(&base.join("f").to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
