@@ -340,6 +340,9 @@ fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
     if let Ok(snap) = std::fs::read_to_string(&state.claude_limits_path) {
         d.limits.extend(limits::claude(&snap, now.timestamp()));
     }
+    d.claude_status = std::fs::read_to_string(state.claude_limits_path.with_file_name("claude-statusline-seen.json"))
+        .ok()
+        .and_then(|t| limits::status_note(&t));
     let allowance = state.settings.lock().ok().and_then(|s| s.limits.copilot_allowance());
     if let Some(l) = allowance.and_then(|a| limits::copilot(cache.requests(), a, now.timestamp())) {
         d.limits.push(l);

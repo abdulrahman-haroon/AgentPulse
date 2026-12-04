@@ -1,3 +1,4 @@
+import { ClaudeLimitNote } from "../components/ClaudeLimitNote";
 import { useEffect, useState } from "react";
 import { editCollisions, type Collision, type Dashboard } from "../api";
 import { money } from "../format";
@@ -69,8 +70,10 @@ export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing
             <span className="muted small-inline">from the agents themselves; Copilot is an estimate</span>
           </div>
           <LimitBars limits={data.limits} now={now} />
+          <ClaudeLimitNote data={data} />
         </section>
       )}
+      {data.limits.length === 0 && <section className="card"><ClaudeLimitNote data={data} /></section>}
 
       {hooksMissing && (
         <p className="callout">

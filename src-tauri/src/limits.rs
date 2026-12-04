@@ -7,7 +7,25 @@
 
 use crate::logs::{PlanLimit, Provider, Request};
 use jiff::{tz::TimeZone, Timestamp, ToSpan};
+use serde::Serialize;
 use serde_json::Value;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct StatusNote {
+    pub seen_at: Option<String>,
+    pub has_rate_limits: bool,
+    pub fields: Vec<String>,
+}
+
+pub fn status_note(text: &str) -> Option<StatusNote> {
+    let v = serde_json::from_str::<Value>(text).ok()?;
+    let seen_at = v["ts"].as_str().and_then(|t| t.parse::<Timestamp>().ok()).map(|t| t.to_string());
+    let fields = v["fields"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|f| f.as_str()).filter(|f| f.len() <= 40).take(40).map(String::from).collect())
+        .unwrap_or_default();
+    Some(StatusNote { seen_at, has_rate_limits: v["has_rate_limits"].as_bool().unwrap_or(false), fields })
+}
 
 /// `{"ts": "...", "rate_limits": {five_hour, seven_day, spend_limit}}` → limits whose window
 /// hasn't reset yet. Anything malformed is skipped.
@@ -85,6 +103,18 @@ mod tests {
 
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn status_note_reads_the_wrapper_file_and_ignores_junk() {
+        let n = status_note(r#"{"ts":"2026-06-15T11:00:00Z","has_rate_limits":false,"fields":["model","cwd"]}"#).unwrap();
+        assert!(!n.has_rate_limits && n.seen_at.is_some());
+        assert_eq!(n.fields, vec!["model", "cwd"]);
+        assert!(status_note("not json").is_none());
+        let sparse = status_note("{}").unwrap();
+        assert!(sparse.seen_at.is_none() && sparse.fields.is_empty() && !sparse.has_rate_limits);
+        let many = format!(r#"{{"fields":[{}]}}"#, (0..100).map(|i| format!("\"f{i}\"")).collect::<Vec<_>>().join(","));
+        assert_eq!(status_note(&many).unwrap().fields.len(), 40);
     }
 
     #[test]

@@ -22,6 +22,19 @@ try {
     $status = $raw | ConvertFrom-Json
 } catch {}
 
+# 0. Note that Claude Code ran us and which top-level fields it sent (names only, no values),
+#    so the app can say why plan usage is missing.
+try {
+    if ($status) {
+        [void](New-Item -ItemType Directory -Force $dir)
+        $seen = [ordered]@{ ts = (Get-Date).ToUniversalTime().ToString('o'); has_rate_limits = [bool]$status.rate_limits; fields = @($status.PSObject.Properties.Name | Select-Object -First 40) }
+        $seenFile = Join-Path $dir 'claude-statusline-seen.json'
+        $seenTmp = "$seenFile.$PID.tmp"
+        [IO.File]::WriteAllText($seenTmp, ($seen | ConvertTo-Json -Compress -Depth 3), [Text.UTF8Encoding]::new($false))
+        Move-Item -Force $seenTmp $seenFile
+    }
+} catch {}
+
 # 1. Save the plan-limit numbers.
 try {
     $rl = $status.rate_limits

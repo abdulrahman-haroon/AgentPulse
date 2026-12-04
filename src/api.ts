@@ -86,6 +86,7 @@ export type Dashboard = {
   approvals: Approval[];
   agents_running: number;
   limits: PlanLimit[];
+  claude_status: { seen_at: string | null; has_rate_limits: boolean; fields: string[] } | null;
   providers_today: NameValue[];
   sources: Source[];
   sound_enabled: boolean;

@@ -9,6 +9,7 @@ Copy-Item (Join-Path $PSScriptRoot 'statusline.ps1') $hooks
 $script = Join-Path $hooks 'statusline.ps1'
 $saved = Join-Path $hooks 'statusline-original.json'
 $snapFile = Join-Path $data 'claude-limits.json'
+$seenFile = Join-Path $data 'claude-statusline-seen.json'
 $statusJson = '{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":23.6,"resets_at":1781524700},"seven_day":{"used_percentage":"41","resets_at":1781956800},"extra":{"used_percentage":1}}}'
 $failed = 0
 
@@ -32,6 +33,9 @@ try {
     $snap = Get-Content $snapFile -Raw | ConvertFrom-Json
     Assert 'snapshot: numbers only, known windows only' ($snap.rate_limits.five_hour.used_percentage -eq 23.6 -and $snap.rate_limits.seven_day.used_percentage -eq 41 -and $snap.rate_limits.five_hour.resets_at -eq 1781524700 -and -not $snap.rate_limits.extra -and $snap.ts) (Get-Content $snapFile -Raw)
 
+    $seen = Get-Content $seenFile -Raw | ConvertFrom-Json
+    Assert 'seen note: field names only, limits flagged' ($seen.has_rate_limits -eq $true -and $seen.fields -contains 'model' -and $seen.fields -contains 'rate_limits' -and (Get-Content $seenFile -Raw) -notmatch 'Opus|23.6') (Get-Content $seenFile -Raw)
+
     # The user's own line works in both Git Bash and PowerShell (how Claude Code may run it).
     $line = Join-Path $root 'line.ps1'
     $got = Join-Path $root 'got.txt'
@@ -45,6 +49,8 @@ try {
     Save-Original $null
     $r = Invoke-Line '{"model":{"display_name":"Sonnet"}}'
     Assert 'saved null: default text, no limits' ($r.out -eq 'Sonnet' -and $r.code -eq 0) $r.out
+    $seen = Get-Content $seenFile -Raw | ConvertFrom-Json
+    Assert 'seen note: no rate limits sent' ($seen.has_rate_limits -eq $false) (Get-Content $seenFile -Raw)
 
     Remove-Item $snapFile
     $r = Invoke-Line '{ not json'

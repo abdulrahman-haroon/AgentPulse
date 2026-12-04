@@ -798,3 +798,6 @@ select.mute { width: 62px; }
 .kpi-value { font-family: var(--display); font-size: 28px; font-weight: 650; }
 .kpi-needs { background: var(--needs-soft); border-color: var(--border); }
 @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, 1fr); } .kpi:nth-child(odd) { border-left: 0; } .kpi:nth-child(n + 3) { border-top: 1px solid var(--border); } }
+
+.limit-note { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); color: var(--ink-2); font-size: 12.5px; }
+.card > .limit-note:only-child { margin-top: 0; }
