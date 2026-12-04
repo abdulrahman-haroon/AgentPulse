@@ -2,9 +2,16 @@
 
 *Formerly AgentPulse. The installer, app folder and data folder still use the old name, so existing installs keep working.*
 
-**Mission control for your AI coding agents.**
+**Your window over every AI coding agent and every repo.**
 
-Running Claude Code in three terminals, Codex in a fourth, and a pile of sub-agents in the background? Jharoka shows every session and sub-agent on one screen: which ones are working, which one is stuck waiting for your approval, and what each is costing. It chimes and notifies you the moment a task finishes or needs you, and shows trends your editor can't. Everything stays on your computer.
+A *jharoka* (جھروکا) is the carved balcony window of Mughal buildings, built to look out over everything below. Jharoka does that for AI-assisted coding:
+
+- **Watch** *(works today)*: every Claude Code, Codex and Copilot session and sub-agent on one screen, across terminals, VS Code and Visual Studio. Which ones are working, which one waits for your approval, and what each costs. A chime and a notification the moment a task finishes or needs you.
+- **Start** *(next)*: describe an idea and your agent researches today's best tools, proposes designs, and sets up the repo with CI/CD, tests and a **living blueprint** that every agent keeps up to date.
+- **See** *(planned)*: open any repo and see its system design, its docs and every agent working on it. Connect several repos and see your whole system on one map.
+- **Orchestrate** *(later)*: queue tasks for when your plan limit resets, hand work to another agent when one runs out, and only count a task as done when the tests pass.
+
+It works with any agent, never calls an AI itself (your agents do the thinking, on your own subscription), and everything stays on your computer. Details and ideas: **[ROADMAP.md](ROADMAP.md)**.
 
 > **Status:** early. Windows only for now. Per-user installer (no admin needed) with signed in-app updates from GitHub Releases. Works with **Claude Code** (full support), **GitHub Copilot CLI** and **OpenAI Codex CLI**.
 
@@ -28,7 +35,7 @@ In the floating widget, where it shows the current sessions:
 
 ---
 
-## 1. What it does
+## 1. What works today
 
 | Page | What you get |
 |---|---|
@@ -185,7 +192,13 @@ src-tauri/capabilities/   exactly which commands each window may call
 6. ✅ Approve or deny Claude Code permission prompts from the app
 7. ✅ Session browser with search
 8. ✅ Multi-agent: Copilot CLI and Codex CLI from their logs, sub-agents, alert sound, redesigned widget
-9. macOS / Linux builds
+9. ✅ Organize, search and handoff, graph view, projects, recap, alerts and quiet hours, jump back and mute
+10. **Start:** new project wizard, open playbook, living blueprint, for any agent
+11. **See:** system design view, docs map, agents in each repo, *Map this repo*, multi-repo workspace
+12. **Orchestrate:** dispatch, limit-aware queue, limit failover, "done means tests pass", collision check, approvals inbox, flight recorder
+13. macOS / Linux builds
+
+The full plan, with what makes each feature different: **[ROADMAP.md](ROADMAP.md)**.
 
 ## 6. Development
 
