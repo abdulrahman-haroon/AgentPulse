@@ -1,23 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#232850"/>
+      <stop offset="0" stop-color="#1d2145"/>
       <stop offset="1" stop-color="#0b0d1c"/>
     </linearGradient>
-    <radialGradient id="halo" cx="0.5" cy="0.6" r="0.5">
-      <stop offset="0" stop-color="#7c6cff" stop-opacity="0.4"/>
-      <stop offset="1" stop-color="#7c6cff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="line" x1="256" y1="200" x2="768" y2="816" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2dd4bf"/>
-      <stop offset="0.55" stop-color="#818cf8"/>
-      <stop offset="1" stop-color="#fbbf5e"/>
+    <linearGradient id="arch" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#f59e0b"/>
     </linearGradient>
   </defs>
-  <rect x="64" y="64" width="896" height="896" rx="224" fill="url(#tile)"/>
-  <rect x="67" y="67" width="890" height="890" rx="221" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="6"/>
-  <rect x="64" y="64" width="896" height="896" rx="224" fill="url(#halo)"/>
-  <path d="M304 816V500C304 372 400 292 512 212C624 292 720 372 720 500V816" fill="none" stroke="url(#line)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M248 816H776" fill="none" stroke="url(#line)" stroke-width="64" stroke-linecap="round"/>
-  <path d="M376 592H440L486 468L560 704L604 592H648" fill="none" stroke="#fdf4ff" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="32" y="32" width="960" height="960" rx="236" fill="url(#tile)"/>
+  <path d="M272 832V500C272 360 392 270 512 190C632 270 752 360 752 500V832Z" fill="url(#arch)"/>
+  <path d="M376 832V526C376 440 448 384 512 340C576 384 648 440 648 526V832Z" fill="#0f1230"/>
+  <circle cx="512" cy="600" r="46" fill="url(#light)"/>
 </svg>

@@ -3,23 +3,25 @@ import { useId } from "react";
 export function Logo({ size = 28 }: { size?: number }) {
   const id = useId();
   return (
-    <svg width={size} height={size} viewBox="64 64 896 896" aria-hidden="true" className="logo">
+    <svg width={size} height={size} viewBox="32 32 960 960" aria-hidden="true" className="logo">
       <defs>
         <linearGradient id={`${id}t`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#232850" />
+          <stop offset="0" stopColor="#1d2145" />
           <stop offset="1" stopColor="#0b0d1c" />
         </linearGradient>
-        <linearGradient id={`${id}l`} x1="256" y1="200" x2="768" y2="816" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#2dd4bf" />
-          <stop offset="0.55" stopColor="#818cf8" />
-          <stop offset="1" stopColor="#fbbf5e" />
+        <linearGradient id={`${id}a`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#5eead4" />
+          <stop offset="1" stopColor="#818cf8" />
+        </linearGradient>
+        <linearGradient id={`${id}l`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fde68a" />
+          <stop offset="1" stopColor="#f59e0b" />
         </linearGradient>
       </defs>
-      <rect x="64" y="64" width="896" height="896" rx="224" fill={`url(#${id}t)`} />
-      <rect x="67" y="67" width="890" height="890" rx="221" fill="none" stroke="#fff" strokeOpacity="0.1" strokeWidth="6" />
-      <path d="M304 816V500C304 372 400 292 512 212C624 292 720 372 720 500V816" fill="none" stroke={`url(#${id}l)`} strokeWidth="64" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M248 816H776" fill="none" stroke={`url(#${id}l)`} strokeWidth="64" strokeLinecap="round" />
-      <path d="M376 592H440L486 468L560 704L604 592H648" fill="none" stroke="#fdf4ff" strokeWidth="48" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="32" y="32" width="960" height="960" rx="236" fill={`url(#${id}t)`} />
+      <path d="M272 832V500C272 360 392 270 512 190C632 270 752 360 752 500V832Z" fill={`url(#${id}a)`} />
+      <path d="M376 832V526C376 440 448 384 512 340C576 384 648 440 648 526V832Z" fill="#0f1230" />
+      <circle cx="512" cy="600" r="46" fill={`url(#${id}l)`} />
     </svg>
   );
 }
