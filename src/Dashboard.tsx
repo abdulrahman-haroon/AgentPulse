@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
 import { money, since } from "./format";
-import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon } from "./components/Icons";
+import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon, PlusIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
@@ -11,11 +11,13 @@ import { InsightsView } from "./views/InsightsView";
 import { HistoryView } from "./views/HistoryView";
 import { SetupView } from "./views/SetupView";
 import { RecapView } from "./views/RecapView";
+import { StartView } from "./views/StartView";
 import { UpdatesCard } from "./components/UpdatesCard";
 
 const PAGES = [
   { id: "live", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
   { id: "sessions", label: "Sessions", icon: <ListIcon />, subtitle: "Find, organize and hand off your conversations" },
+  { id: "start", label: "New project", icon: <PlusIcon />, subtitle: "Describe an idea; your agent researches, proposes and sets up the repo" },
   { id: "projects", label: "Projects", icon: <FolderIcon />, subtitle: "Every agent's work, grouped by project" },
   { id: "graph", label: "Graph", icon: <GraphIcon />, subtitle: "Projects, sessions and sub-agents, connected" },
   { id: "insights", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
@@ -129,6 +131,8 @@ export default function Dashboard() {
               setPage("sessions");
             }}
           />
+        ) : page === "start" ? (
+          <StartView />
         ) : page === "recap" ? (
           <RecapView />
         ) : page === "projects" ? (

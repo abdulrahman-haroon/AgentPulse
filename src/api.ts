@@ -270,3 +270,9 @@ export type ProjectBlueprint = {
   decisions: DecisionRecord[];
 };
 export const projectBlueprint = (project: string) => invoke<ProjectBlueprint>("project_blueprint", { project });
+
+export type StartAgent = "claude" | "codex" | "copilot";
+export type StartAnswers = { idea: string; platforms: string[]; experience: string; extras: string[] };
+export const startPrompt = (answers: StartAnswers) => invoke<string>("start_prompt", { answers });
+export const startProject = (answers: StartAnswers, folder: string, agent: StartAgent) =>
+  invoke<string>("start_project", { answers, folder, agent });
