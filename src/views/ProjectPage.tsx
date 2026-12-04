@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { projectBlueprint, type ProjectBlueprint } from "../api";
 import { BlueprintDiagram } from "../components/BlueprintDiagram";
+import { MapRepo } from "../components/MapRepo";
 
 export function ProjectPage({ project, onBack, onSessions }: { project: string; onBack: () => void; onSessions: () => void }) {
   const [bp, setBp] = useState<ProjectBlueprint | null>(null);
@@ -23,10 +24,16 @@ export function ProjectPage({ project, onBack, onSessions }: { project: string; 
       {!bp && !error && <div className="loading"><span className="loading-bar" /></div>}
       {bp && !bp.folder_found && <div className="empty"><h3>Folder not found</h3><p className="muted">This project's folder is no longer on this computer.</p></div>}
       {bp && bp.folder_found && !bp.has_blueprint && (
-        <div className="empty">
-          <h3>No blueprint yet</h3>
-          <p className="muted">Add <code>blueprint/architecture.md</code>, <code>stack.md</code> and decision records, as described in the playbook, and they appear here.</p>
-        </div>
+        <>
+          {bp.sketch && (
+            <section className="card">
+              <h3 className="card-title">Rough sketch</h3>
+              <p className="muted">A guess from file names ({bp.detected.join(", ")}), not the real design.</p>
+              <BlueprintDiagram diagram={bp.sketch} />
+            </section>
+          )}
+          <MapRepo project={project} />
+        </>
       )}
       {bp?.diagram && <section className="card"><h3 className="card-title">Architecture</h3><BlueprintDiagram diagram={bp.diagram} /></section>}
       {bp?.diagram_error && <p className="callout callout-error">The diagram could not be drawn: {bp.diagram_error}.</p>}

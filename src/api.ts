@@ -268,6 +268,8 @@ export type ProjectBlueprint = {
   diagram_error: string | null;
   stack: StackRow[];
   decisions: DecisionRecord[];
+  sketch: import("./components/blueprintLayout").Diagram | null;
+  detected: string[];
 };
 export const projectBlueprint = (project: string) => invoke<ProjectBlueprint>("project_blueprint", { project });
 
@@ -276,3 +278,5 @@ export type StartAnswers = { idea: string; platforms: string[]; experience: stri
 export const startPrompt = (answers: StartAnswers) => invoke<string>("start_prompt", { answers });
 export const startProject = (answers: StartAnswers, folder: string, agent: StartAgent) =>
   invoke<string>("start_project", { answers, folder, agent });
+export const mapPrompt = () => invoke<string>("map_prompt");
+export const mapProject = (project: string, agent: StartAgent) => invoke<string>("map_project", { project, agent });
