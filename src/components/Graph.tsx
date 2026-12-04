@@ -23,8 +23,8 @@ function build(sessions: GraphSession[]) {
   for (const s of sessions) {
     const project = s.project || "unknown project";
     const hub = `p:${project}`;
-    const hubNode = nodes.get(hub) ?? { id: hub, kind: "project" as const, label: project, tip: project, cls: "g-project", r: 10, project: s.project };
-    hubNode.r = Math.min(hubNode.r + 0.8, 18); // bigger with more sessions
+    const hubNode = nodes.get(hub) ?? { id: hub, kind: "project" as const, label: project, tip: project, cls: "g-project", r: 14, project: s.project };
+    hubNode.r = Math.min(hubNode.r + 0.9, 24); // bigger with more sessions
     nodes.set(hub, hubNode);
     nodes.set(s.id, {
       id: s.id,
@@ -32,7 +32,7 @@ function build(sessions: GraphSession[]) {
       label: s.title,
       tip: `${s.title}\n${providerName(s.provider)} · ${project}${s.state ? ` · ${STATE[s.state]}` : ""}`,
       cls: `g-session g-${s.provider} ${s.state ? `g-${s.state}` : ""}`,
-      r: 8,
+      r: 9.5,
       session: s.id,
       project: s.project,
     });
@@ -40,7 +40,7 @@ function build(sessions: GraphSession[]) {
     for (const a of s.agents ?? []) {
       const id = `a:${s.id}:${a.id}`;
       const label = a.description || a.kind || "sub-agent";
-      nodes.set(id, { id, kind: "agent", label, tip: `${label}\nsub-agent · ${a.running ? "running" : "done"}`, cls: `g-agent ${a.running ? "g-running" : ""}`, r: 5, session: s.id, project: s.project });
+      nodes.set(id, { id, kind: "agent", label, tip: `${label}\nsub-agent · ${a.running ? "running" : "done"}`, cls: `g-agent ${a.running ? "g-running" : ""}`, r: 6, session: s.id, project: s.project });
       links.push([s.id, id]);
     }
   }
@@ -127,6 +127,7 @@ export function Graph({ sessions, onSession, onProject }: Props) {
     return () => el.removeEventListener("wheel", wheel);
   }, []);
 
+  const zoom = (factor: number) => setView({ ...v, k: Math.min(5, Math.max(0.15, v.k * factor)), x: v.x * factor, y: v.y * factor });
   const select = (n: Node) => (n.session ? onSession(n.session) : onProject?.(n.project));
   const down = (e: React.PointerEvent, id: string | null) => {
     e.stopPropagation();
@@ -193,18 +194,23 @@ export function Graph({ sessions, onSession, onProject }: Props) {
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), select(n))}
               >
                 <title>{n.tip}</title>
-                <circle r={n.r} />
-                {label && <text y={n.r + 11 / v.k} fontSize={11 / v.k}>{n.label.length > 28 ? `${n.label.slice(0, 27)}…` : n.label}</text>}
+                {(n.cls.includes("g-working") || n.cls.includes("g-needs_you")) && <circle className="g-pulse" r={n.r} />}
+                <circle className="g-dot" r={n.r} />
+                {label && <text y={n.r + 11 / v.k} fontSize={12 / v.k}>{n.label.length > 28 ? `${n.label.slice(0, 27)}…` : n.label}</text>}
               </g>
             );
           })}
         </g>
       </svg>
+      <div className="graph-tools" role="group" aria-label="Zoom">
+        <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1.35)}>+</button>
+        <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(1 / 1.35)}>−</button>
+        <button type="button" aria-label="Fit to view" title="Fit to view" onClick={() => setView(null)}>Fit</button>
+      </div>
       <div className="graph-legend">
         {[...new Set(sessions.map((s) => s.provider))].map((p) => <span key={p} className={`ptag ptag-${p}`}>{providerName(p)}</span>)}
         {sessions.some((s) => s.state === "working") && <span className="g-key g-key-working">working</span>}
         {sessions.some((s) => s.state === "needs_you") && <span className="g-key g-key-needs">needs you</span>}
-        {view && <button className="g-reset" title="Show the whole graph again" onClick={() => setView(null)}>Reset view</button>}
       </div>
     </div>
   );

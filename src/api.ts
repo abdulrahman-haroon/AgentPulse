@@ -265,6 +265,7 @@ export type DecisionRecord = { file: string; number: number; title: string; stat
 export type ProjectBlueprint = {
   folder_found: boolean;
   has_blueprint: boolean;
+  mapping: boolean;
   diagram: import("./components/blueprintLayout").Diagram | null;
   diagram_error: string | null;
   stack: StackRow[];
@@ -280,5 +281,6 @@ export const startPrompt = (answers: StartAnswers) => invoke<string>("start_prom
 export const startProject = (answers: StartAnswers, folder: string, agent: StartAgent) =>
   invoke<string>("start_project", { answers, folder, agent });
 export const mapTarget = (project: string) => invoke<string>("map_target", { project });
+export const mapCancel = (project: string) => invoke<boolean>("map_cancel", { project });
 export const mapPrompt = () => invoke<string>("map_prompt");
 export const mapProject = (project: string, agent: StartAgent) => invoke<string>("map_project", { project, agent });

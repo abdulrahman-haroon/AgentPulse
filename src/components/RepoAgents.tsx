@@ -6,17 +6,10 @@ import { StatusBadge } from "./StatusBadge";
 export function RepoAgents({ sessions }: { sessions: Session[] }) {
   const now = Date.now();
   const live = sessions.filter((s) => s.state !== "idle");
-  if (live.length === 0) {
-    return (
-      <section className="card">
-        <h3 className="card-title">Agents in this repo</h3>
-        <p className="muted">Nothing is running here right now.</p>
-      </section>
-    );
-  }
+  if (live.length === 0) return null;
   return (
     <section className="card">
-      <h3 className="card-title">Agents in this repo</h3>
+      <h3 className="card-title">Running here now</h3>
       <ul className="repo-agents">
         {live.map((s) => (
           <li key={s.id}>

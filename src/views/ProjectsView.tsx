@@ -4,13 +4,12 @@ import { money, since } from "../format";
 import { ProviderTag } from "../components/Agents";
 import { ProjectPage } from "./ProjectPage";
 
-export function ProjectsView({ data, onOpen }: { data: Dashboard | null; onOpen: (project: string) => void }) {
+export function ProjectsView({ data, selected, onSelect }: { data: Dashboard | null; selected: string | null; onSelect: (project: string | null) => void }) {
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
   useEffect(() => { sessionHistory().then(setRows).catch((e) => setError(String(e))); }, []);
 
-  if (selected) return <ProjectPage project={selected} sessions={data?.sessions.filter((s) => s.project === selected) ?? []} onBack={() => setSelected(null)} onSessions={() => onOpen(selected)} />;
+  if (selected) return <ProjectPage project={selected} data={data} onBack={() => onSelect(null)} />;
   if (error) return <p className="callout callout-error" role="alert">Couldn't load projects: {error}</p>;
   if (!rows) return <div className="loading"><span className="loading-bar" /></div>;
 
@@ -26,7 +25,7 @@ export function ProjectsView({ data, onOpen }: { data: Dashboard | null; onOpen:
         const needs = live.some((s) => s.state === "needs_you");
         return (
           <li key={name}>
-            <button className="project" onClick={() => setSelected(name)}>
+            <button className="project" onClick={() => onSelect(name)}>
               <span className="project-top">
                 <span className="project-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
                 <span className="project-name">{name}</span>

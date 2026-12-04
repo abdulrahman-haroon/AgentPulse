@@ -1,71 +1,121 @@
-import { useEffect, useState } from "react";
-import { projectBlueprint, type ProjectBlueprint, type Session } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { projectBlueprint, type Dashboard, type ProjectBlueprint } from "../api";
 import { RepoAgents } from "../components/RepoAgents";
 import { BlueprintDiagram } from "../components/BlueprintDiagram";
 import { MapRepo } from "../components/MapRepo";
+import { Graph } from "../components/Graph";
+import { useGraphSessions } from "../useGraphSessions";
+import { SessionsView } from "./SessionsView";
 
-export function ProjectPage({ project, sessions, onBack, onSessions }: { project: string; sessions: Session[]; onBack: () => void; onSessions: () => void }) {
+type Tab = "overview" | "graph" | "sessions";
+const TABS: [Tab, string][] = [["overview", "Overview"], ["graph", "Graph"], ["sessions", "Sessions"]];
+
+function GraphTab({ project, data }: { project: string; data: Dashboard | null }) {
+  const { sessions, error } = useGraphSessions(data, project);
+  if (error) return <p className="callout callout-error" role="alert">Couldn't load the graph: {error}</p>;
+  if (!sessions) return <div className="loading"><span className="loading-bar" /></div>;
+  if (sessions.length === 0) return <div className="empty"><h3>No sessions yet</h3><p className="muted">Sessions and sub-agents of this project appear here.</p></div>;
+  return (
+    <div className="graph-page card graph-tab">
+      <Graph sessions={sessions} onSession={() => {}} />
+    </div>
+  );
+}
+
+export function ProjectPage({ project, data, onBack }: { project: string; data: Dashboard | null; onBack: () => void }) {
+  const [tab, setTab] = useState<Tab>("overview");
   const [bp, setBp] = useState<ProjectBlueprint | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sessions = data?.sessions.filter((s) => s.project === project) ?? [];
+  const working = sessions.filter((s) => s.state === "working").length;
+  const needs = sessions.filter((s) => s.state === "needs_you").length;
+
+  const load = useCallback(() => {
+    projectBlueprint(project).then((b) => { setBp(b); setError(null); }).catch((e) => setError(String(e)));
+  }, [project]);
   useEffect(() => {
     setBp(null);
-    projectBlueprint(project).then(setBp).catch((e) => setError(String(e)));
-  }, [project]);
+    load();
+  }, [load]);
+  const mapping = !!bp?.mapping;
+  useEffect(() => {
+    if (!mapping) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [mapping, load]);
 
   return (
     <div className="project-page">
-      <div className="card-head">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <button type="button" className="crumb-link" onClick={onBack}>Projects</button>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">{project}</span>
+      </nav>
+      <header className="project-head">
         <h2 className="project-title">{project}</h2>
-        <span className="composer-buttons">
-          <button className="ghost" onClick={onBack}>All projects</button>
-          <button className="primary" onClick={onSessions}>Sessions</button>
+        <span className="project-chips">
+          {needs > 0 && <span className="badge badge-needs_you">{needs} needs you</span>}
+          {working > 0 && <span className="badge badge-working">{working} working</span>}
         </span>
+      </header>
+      <div className="tabs" role="tablist" aria-label="Project sections">
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "tab-on" : ""}`} onClick={() => setTab(id)}>{label}</button>
+        ))}
       </div>
-      <RepoAgents sessions={sessions} />
-      {error && <p className="callout callout-error" role="alert">Couldn't read the blueprint: {error}</p>}
-      {!bp && !error && <div className="loading"><span className="loading-bar" /></div>}
-      {bp && !bp.folder_found && <div className="empty"><h3>Folder not found</h3><p className="muted">This project's folder is no longer on this computer.</p></div>}
-      {bp && bp.folder_found && !bp.has_blueprint && (
+
+      {tab === "graph" && <GraphTab project={project} data={data} />}
+      {tab === "sessions" && <SessionsView initialProject={project} initialQuery="" />}
+      {tab === "overview" && (
         <>
-          {bp.sketch && (
+          <RepoAgents sessions={sessions} />
+          {error && <p className="callout callout-error" role="alert">Couldn't read the blueprint: {error}</p>}
+          {!bp && !error && <div className="loading"><span className="loading-bar" /></div>}
+          {bp && !bp.folder_found && <div className="empty"><h3>Folder not found</h3><p className="muted">This project's folder is no longer on this computer.</p></div>}
+          {bp && bp.folder_found && !bp.has_blueprint && (
+            <>
+              <MapRepo project={project} mapping={mapping} onChanged={load} />
+              {bp.sketch && (
+                <section className="card">
+                  <h3 className="card-title">Rough sketch</h3>
+                  <p className="muted">A guess from file names ({bp.detected.join(", ")}), not the real design.</p>
+                  <BlueprintDiagram diagram={bp.sketch} />
+                </section>
+              )}
+            </>
+          )}
+          {bp?.diagram && <section className="card"><h3 className="card-title">Architecture</h3><BlueprintDiagram diagram={bp.diagram} /></section>}
+          {bp?.diagram_error && <p className="callout callout-error">The diagram could not be drawn: {bp.diagram_error}.</p>}
+          {bp && bp.stack.length > 0 && (
             <section className="card">
-              <h3 className="card-title">Rough sketch</h3>
-              <p className="muted">A guess from file names ({bp.detected.join(", ")}), not the real design.</p>
-              <BlueprintDiagram diagram={bp.sketch} />
+              <h3 className="card-title">Stack</h3>
+              <table className="bp-table">
+                <thead><tr><th>Tool</th><th>Version</th><th>Why</th><th>Checked</th></tr></thead>
+                <tbody>
+                  {bp.stack.map((r, i) => (
+                    <tr key={i}>
+                      <td>{r.tool}</td>
+                      <td>{r.version}</td>
+                      <td>{r.why}</td>
+                      <td>{r.date || "unverified"}{r.source && <span className="muted"> · {r.source}</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </section>
           )}
-          <MapRepo project={project} />
+          {bp && bp.decisions.length > 0 && (
+            <section className="card">
+              <h3 className="card-title">Decisions</h3>
+              <ul className="bp-decisions">
+                {bp.decisions.map((d) => (
+                  <li key={d.file}><strong>ADR-{String(d.number).padStart(3, "0")}</strong> {d.title} <span className="muted">{[d.status, d.date].filter(Boolean).join(" · ")}</span></li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {bp && bp.has_blueprint && mapping && <MapRepo project={project} mapping={mapping} onChanged={load} />}
         </>
-      )}
-      {bp?.diagram && <section className="card"><h3 className="card-title">Architecture</h3><BlueprintDiagram diagram={bp.diagram} /></section>}
-      {bp?.diagram_error && <p className="callout callout-error">The diagram could not be drawn: {bp.diagram_error}.</p>}
-      {bp && bp.stack.length > 0 && (
-        <section className="card">
-          <h3 className="card-title">Stack</h3>
-          <table className="bp-table">
-            <thead><tr><th>Tool</th><th>Version</th><th>Why</th><th>Checked</th></tr></thead>
-            <tbody>
-              {bp.stack.map((r, i) => (
-                <tr key={i}>
-                  <td>{r.tool}</td>
-                  <td>{r.version}</td>
-                  <td>{r.why}</td>
-                  <td>{r.date || "unverified"}{r.source && <span className="muted"> · {r.source}</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-      {bp && bp.decisions.length > 0 && (
-        <section className="card">
-          <h3 className="card-title">Decisions</h3>
-          <ul className="bp-decisions">
-            {bp.decisions.map((d) => (
-              <li key={d.file}><strong>ADR-{String(d.number).padStart(3, "0")}</strong> {d.title} <span className="muted">{[d.status, d.date].filter(Boolean).join(" · ")}</span></li>
-            ))}
-          </ul>
-        </section>
       )}
     </div>
   );

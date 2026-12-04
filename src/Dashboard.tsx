@@ -35,6 +35,7 @@ export default function Dashboard() {
   const [project, setProject] = useState("");
   // A session picked on the Graph page, prefilled in the Sessions search.
   const [query, setQuery] = useState("");
+  const [openProject, setOpenProject] = useState<string | null>(null);
   const { data, error } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
   useEffect(() => setFast(!!data && (data.approvals.length > 0 || data.replies.some((r) => r.status === "running"))), [data]);
@@ -77,6 +78,7 @@ export default function Dashboard() {
                 onClick={() => {
                   setProject("");
                   setQuery("");
+                  setOpenProject(null);
                   setPage(p.id);
                 }}
               >
@@ -134,8 +136,8 @@ export default function Dashboard() {
           <GraphView
             data={data}
             onProject={(name) => {
-              setProject(name);
-              setPage("sessions");
+              setOpenProject(name);
+              setPage("projects");
             }}
             onSession={(name, title) => {
               setProject(name);
@@ -148,13 +150,7 @@ export default function Dashboard() {
         ) : page === "recap" ? (
           <RecapView />
         ) : page === "projects" ? (
-          <ProjectsView
-            data={data}
-            onOpen={(name) => {
-              setProject(name);
-              setPage("sessions");
-            }}
-          />
+          <ProjectsView data={data} selected={openProject} onSelect={setOpenProject} />
         ) : !data ? (
           <div className="loading">
             <span className="loading-bar" />
