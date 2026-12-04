@@ -7,6 +7,13 @@ import { ApprovalCard } from "../components/ApprovalCard";
 import { LimitBars } from "../components/Charts";
 import { AgentsIcon, AlertIcon, PulseIcon, SpinIcon, SparkIcon } from "../components/Icons";
 
+const GROUPS = [
+  { id: "needs", label: "Needs you", hint: "Asked a question or waiting for permission", states: ["needs_you"], dot: "needs_you" },
+  { id: "done", label: "Finished", hint: "Replied and waiting for your next message", states: ["done"], dot: "done" },
+  { id: "working", label: "Working", hint: "In the middle of a task", states: ["working"], dot: "working" },
+  { id: "idle", label: "Idle", hint: "Quiet for a while", states: ["idle"], dot: "idle" },
+] as const;
+
 function Kpi({ label, value, note, tone, icon }: { label: string; value: React.ReactNode; note?: React.ReactNode; tone?: string; icon: React.ReactNode }) {
   return (
     <div className={`kpi ${tone ? `kpi-${tone}` : ""}`}>
@@ -17,15 +24,16 @@ function Kpi({ label, value, note, tone, icon }: { label: string; value: React.R
   );
 }
 
-export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing: boolean }) {
+export function LiveView({ data, hooksMissing, onSettings }: { data: Dashboard; hooksMissing: boolean; onSettings: () => void }) {
   const now = Date.now();
   const delta = data.today_cost - data.yesterday_cost_by_now;
   const replies = new Map(data.replies.map((r) => [r.session_id, r]));
   const needs = Math.max(data.needs_you, data.approvals.length);
-  // The inbox: sessions where it's your turn (a question, or a finished reply).
-  const [waitingOnly, setWaitingOnly] = useState(false);
-  const waiting = data.sessions.filter((s) => s.state === "needs_you" || s.state === "done");
-  const shown = waitingOnly ? waiting : data.sessions;
+  const [hintHidden, setHintHidden] = useState(() => localStorage.getItem("agentpulse.hideHooksHint") === "1");
+  const hideHint = () => {
+    localStorage.setItem("agentpulse.hideHooksHint", "1");
+    setHintHidden(true);
+  };
   // Reads the active sessions' logs, so far less often than the dashboard.
   const [collisions, setCollisions] = useState<Collision[]>([]);
   useEffect(() => {
@@ -75,31 +83,39 @@ export function LiveView({ data, hooksMissing }: { data: Dashboard; hooksMissing
       )}
       {data.limits.length === 0 && <section className="card"><ClaudeLimitNote data={data} /></section>}
 
-      {hooksMissing && (
-        <p className="callout">
-          Claude Code hooks aren't connected, so its states come from the logs: <strong>Done</strong> when the last
-          reply finished, otherwise <strong>Working</strong> or <strong>Idle</strong> by recent activity. Connect them in
-          <strong> Settings</strong> for instant, exact states and "needs you" alerts.
-        </p>
+      {hooksMissing && !hintHidden && (
+        <div className="info-bar" role="note">
+          <span>Claude Code hooks are not connected, so states are inferred from the logs. Connect them for instant, exact states and "needs you" alerts.</span>
+          <span className="info-actions">
+            <button type="button" className="primary" onClick={onSettings}>Connect</button>
+            <button type="button" className="ghost" onClick={hideHint}>Dismiss</button>
+          </span>
+        </div>
       )}
 
-      <div className="section-head">
-        <h2>Sessions</h2>
-        <span className="muted">{data.sessions.length} in the last 8 hours</span>
-        <div className="filters section-filters" role="group" aria-label="Show">
-          <button className={`seg ${waitingOnly ? "" : "seg-on"}`} aria-pressed={!waitingOnly} onClick={() => setWaitingOnly(false)}>All</button>
-          <button className={`seg ${waitingOnly ? "seg-on" : ""}`} aria-pressed={waitingOnly} onClick={() => setWaitingOnly(true)}>Waiting for you ({waiting.length})</button>
-        </div>
-      </div>
-      {shown.length === 0 ? (
+      {data.sessions.length === 0 ? (
         <div className="empty">
-          <h3>{waitingOnly ? "Nothing is waiting for you" : "No sessions in the last 8 hours"}</h3>
-          <p className="muted">{waitingOnly ? "Sessions that ask something or finish a reply show up here." : "Start Claude Code, Codex or Copilot CLI in any project and it shows up here."}</p>
+          <h3>No sessions in the last 8 hours</h3>
+          <p className="muted">Start Claude Code, Codex or Copilot CLI in any project and it shows up here.</p>
         </div>
       ) : (
-        <div className="sessions">
-          {shown.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
-        </div>
+        GROUPS.map((g) => {
+          const list = data.sessions.filter((s) => (g.states as readonly string[]).includes(s.state));
+          if (list.length === 0) return null;
+          return (
+            <section key={g.id} className={`live-group live-group-${g.id}`} aria-label={g.label}>
+              <header className="live-group-head">
+                <span className={`dot dot-${g.dot}`} aria-hidden="true" />
+                <h2>{g.label}</h2>
+                <span className="muted">{list.length}</span>
+                <span className="live-group-hint">{g.hint}</span>
+              </header>
+              <div className="live-list">
+                {list.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
+              </div>
+            </section>
+          );
+        })
       )}
     </>
   );

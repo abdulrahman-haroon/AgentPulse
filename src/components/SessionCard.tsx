@@ -111,40 +111,42 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
   };
 
   return (
-    <article className={`session session-${s.state}`}>
-      <header className="session-head">
-        <StatusBadge state={s.state} />
-        <ProviderTag provider={s.provider} />
-        <AgentChip running={s.agents_running} total={s.agents_total} />
-        <span className="session-time">{timeLabel(s, now)}</span>
-        <MuteControl s={s} run={run} />
-      </header>
-      <h3 className="session-title" title={s.title}>{s.title}</h3>
-      <p className="session-meta">
-        <span>{s.project || "unknown project"}</span>
-        {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
-        {s.provider === "claude" && <span>{s.entrypoint.includes("vscode") ? "VS Code" : "terminal"}</span>}
-      </p>
-      {s.state === "needs_you" && s.message && <p className="session-message">{s.message}</p>}
-      {s.background > 0 && (
-        <p className="session-meta"><span><SpinIcon /> {s.background} background command{s.background === 1 ? "" : "s"} still running</span></p>
-      )}
-      <AgentList agents={s.agents} total={s.agents_total} now={now} />
+    <article className={`live-row live-${s.state}`}>
+      <div className="live-main">
+        <div className="live-title">
+          <StatusBadge state={s.state} />
+          <h3 title={s.title}>{s.title}</h3>
+        </div>
+        <p className="live-meta">
+          <ProviderTag provider={s.provider} />
+          <span>{s.project || "unknown project"}</span>
+          {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
+          {s.provider === "claude" && <span>{s.entrypoint.includes("vscode") ? "VS Code" : "terminal"}</span>}
+          <span>{timeLabel(s, now)}</span>
+          <AgentChip running={s.agents_running} total={s.agents_total} />
+        </p>
+        {s.state === "needs_you" && s.message && <p className="session-message">{s.message}</p>}
+        {s.background > 0 && (
+          <p className="live-meta"><span><SpinIcon /> {s.background} background command{s.background === 1 ? "" : "s"} still running</span></p>
+        )}
+        <AgentList agents={s.agents} total={s.agents_total} now={now} />
+      </div>
 
-      <footer className="session-foot">
-        <span>
-          <span className="session-cost">{s.provider === "copilot" ? "—" : money(s.cost)}</span>
-          <span className="muted"> · {s.requests} {s.requests === 1 ? "request" : "requests"}</span>
+      <div className="live-side">
+        <span className="live-cost">
+          <strong>{s.provider === "copilot" ? "—" : money(s.cost)}</strong>
+          <span className="muted">{s.requests} {s.requests === 1 ? "request" : "requests"}</span>
         </span>
         <span className="session-actions">
           {s.has_terminal && <button className="ghost" disabled={busy} onClick={() => run(() => focusSession(s.id))}>Show terminal</button>}
           {open && <button className="ghost" disabled={busy} onClick={() => run(() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)))}>{open}</button>}
           {canReply && !composing && <button className="primary" onClick={() => setComposing(true)}>Reply</button>}
+          <MuteControl s={s} run={run} />
         </span>
-      </footer>
+      </div>
 
       {composing && canReply && (
-        <div className="composer">
+        <div className="composer live-wide">
           <textarea
             autoFocus
             rows={3}
@@ -176,8 +178,8 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
         </div>
       )}
 
-      {error && <p className="reply-error" role="alert">{error}</p>}
-      {reply && <ReplyPanel r={reply} onAgain={() => setComposing(true)} />}
+      {error && <p className="reply-error live-wide" role="alert">{error}</p>}
+      {reply && <div className="live-wide"><ReplyPanel r={reply} onAgain={() => setComposing(true)} /></div>}
     </article>
   );
 }

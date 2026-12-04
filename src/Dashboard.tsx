@@ -161,7 +161,7 @@ export default function Dashboard() {
             <p className="muted">Reading your agent history… the first load can take a few seconds.</p>
           </div>
         ) : page === "live" ? (
-          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} />
+          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} onSettings={() => setPage("setup")} />
         ) : page === "insights" ? (
           <InsightsView data={data} />
         ) : (
