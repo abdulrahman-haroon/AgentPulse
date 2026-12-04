@@ -33,7 +33,7 @@ A short description followed by a fenced `mermaid` block (three backticks, no in
 
 - First line (blank lines and `%%` comments before it are fine): `flowchart TD`, `TB`, `LR` or `RL`. Anything else is rejected.
 - Node: `id[Label]`, `id(Label)` or `id[(Label)]` for a data store. Ids are ASCII letters, digits and `_`, case-sensitive. A label may be wrapped in double quotes.
-- Edge: `a --> b` or `a -->|label| b`, one edge per line. Each side may declare its node inline (`a[A] --> b[B]`). A node used but never declared is shown with its id as label. Chains (`a --> b --> c`), other arrows and other statements (`style`, `classDef`, `click`) are ignored.
+- Edge: `a --> b` or `a -->|label| b`, one edge per line. A label must not contain `-->`. Each side may declare its node inline (`a[A] --> b[B]`). A node used but never declared is shown with its id as label. Chains (`a --> b --> c`), other arrows and other statements (`style`, `classDef`, `click`) are ignored.
 - A node declared twice keeps its first label and shape.
 - Group: `subgraph id[Title]` ... `end`, one level only. Nesting makes the diagram invalid.
 - `id[Label]:::external` marks something outside the repo.

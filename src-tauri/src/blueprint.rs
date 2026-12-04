@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_NODES: usize = 200;
 const MAX_EDGES: usize = 400;
@@ -143,6 +143,7 @@ pub fn parse_diagram(markdown: &str) -> Result<Diagram, String> {
 
     let mut diagram = Diagram { direction, ..Default::default() };
     let mut index: HashMap<String, usize> = HashMap::new();
+    let mut declared: HashSet<String> = HashSet::new();
     let mut group: Option<String> = None;
 
     for line in lines {
@@ -204,6 +205,12 @@ pub fn parse_diagram(markdown: &str) -> Result<Diagram, String> {
                     diagram.nodes.len() - 1
                 }
             };
+            if let Some((label, shape)) = &t.declared {
+                if declared.insert(t.id.clone()) {
+                    diagram.nodes[at].label = label.clone();
+                    diagram.nodes[at].shape = *shape;
+                }
+            }
             if t.external {
                 diagram.nodes[at].external = true;
             }
@@ -271,10 +278,12 @@ pub fn parse_decision(file: &str, text: &str) -> Option<Decision> {
             }
         }
         if let Some(s) = line.strip_prefix("Status:") {
-            status = clean(s);
+            if status.is_empty() {
+                status = clean(s);
+            }
         } else if let Some(d) = line.strip_prefix("Date:") {
             let d = d.trim();
-            if valid_date(d) {
+            if date.is_empty() && valid_date(d) {
                 date = d.to_string();
             }
         }
@@ -317,6 +326,18 @@ mod tests {
         assert_eq!(d.nodes.len(), 2);
         assert_eq!(d.nodes[0].label, "One");
         assert_eq!(d.nodes[1].label, "b");
+    }
+
+    #[test]
+    fn late_declaration_fills_in_an_implicit_node() {
+        let d = parse_diagram(&wrap("flowchart TD\na --> b\nb(Real)\nb[Other]")).unwrap();
+        assert_eq!((d.nodes[1].label.as_str(), d.nodes[1].shape), ("Real", Shape::Round));
+    }
+
+    #[test]
+    fn first_status_and_date_win() {
+        let d = parse_decision("ADR-001-x.md", "# T\nStatus: accepted\nDate: 2026-01-01\nbody\nStatus: rejected\nDate: 2030-01-01").unwrap();
+        assert_eq!((d.status.as_str(), d.date.as_str()), ("accepted", "2026-01-01"));
     }
 
     #[test]

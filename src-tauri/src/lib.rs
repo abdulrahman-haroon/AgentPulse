@@ -428,7 +428,7 @@ async fn project_blueprint(app: AppHandle, project: String) -> Result<projectfil
             cache
                 .meta()
                 .values()
-                .filter(|m| !m.cwd.is_empty() && logs::project_name(&m.cwd) == project)
+                .filter(|m| !m.cwd.is_empty() && project != "unknown" && logs::project_name(&m.cwd) == project)
                 .max_by_key(|m| m.last_ts)
                 .map(|m| m.cwd.clone())
         };

@@ -34,8 +34,12 @@ fn read_text(root: &Path, path: &Path) -> Option<String> {
 }
 
 pub fn read_blueprint(folder: &Path) -> Blueprint {
+    let raw = folder.to_string_lossy();
+    if !folder.is_absolute() || raw.starts_with(r"\\") || raw.starts_with("//") {
+        return Blueprint::default();
+    }
     let Ok(root) = folder.canonicalize() else { return Blueprint::default() };
-    if !root.is_dir() {
+    if !root.is_dir() || root.to_string_lossy().starts_with(r"\?\UNC\") {
         return Blueprint::default();
     }
     let dir = root.join("blueprint");
@@ -53,9 +57,13 @@ pub fn read_blueprint(folder: &Path) -> Blueprint {
         out.stack = blueprint::parse_stack(&text);
     }
     if let Some(decisions) = inside(&root, &dir.join("decisions")).and_then(|d| fs::read_dir(d).ok()) {
-        for entry in decisions.flatten().take(MAX_DECISIONS) {
-            let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
-            if let Some(d) = read_text(&root, &entry.path()).and_then(|t| blueprint::parse_decision(&name, &t)) {
+        let names = decisions
+            .flatten()
+            .filter_map(|e| Some((e.file_name().to_str()?.to_string(), e.path())))
+            .filter(|(n, _)| n.starts_with("ADR-") && n.ends_with(".md"))
+            .take(MAX_DECISIONS);
+        for (name, path) in names {
+            if let Some(d) = read_text(&root, &path).and_then(|t| blueprint::parse_decision(&name, &t)) {
                 out.has_blueprint = true;
                 out.decisions.push(d);
             }
@@ -87,6 +95,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn this_repos_own_blueprint_is_valid() {
+        let b = read_blueprint(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+        assert!(b.diagram_error.is_none());
+        let d = b.diagram.expect("diagram");
+        assert!(d.nodes.len() > 8 && d.nodes.iter().any(|n| n.external));
+        assert!(d.edges.iter().all(|e| d.nodes.iter().any(|n| n.id == e.from) && d.nodes.iter().any(|n| n.id == e.to)));
+        assert!(b.stack.iter().all(|r| r.source.starts_with("https://") && !r.date.is_empty()));
+        assert_eq!(b.decisions.len(), 2);
+    }
+
+    #[test]
+    fn relative_and_network_folders_are_refused() {
+        assert!(!read_blueprint(Path::new("relative/dir")).folder_found);
+        assert!(!read_blueprint(Path::new(r"\server\share\app")).folder_found);
+        assert!(!read_blueprint(Path::new("//server/share/app")).folder_found);
     }
 
     #[test]
