@@ -778,3 +778,15 @@ select.mute { width: 62px; }
 .w-state, .w-state-working, .w-state-needs_you, .w-state-done { padding: 0 8px; border: 0; }
 .widget .agents { margin: 0 4px 2px 4px; }
 .w-foot { background: transparent; border-top: 1px solid var(--border); padding: 8px 10px 8px 14px; }
+
+.logo { box-shadow: 0 0 0 1px var(--border-strong); }
+.srow-buttons .ghost { border-color: transparent; background: transparent; color: var(--ink-2); padding: 4px 10px; font-size: 12.5px; font-weight: 550; }
+.srow-buttons .ghost:hover:not(:disabled) { background: var(--card-3); color: var(--ink); }
+.srow-buttons .ghost[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.project { gap: 8px; padding: 16px 18px; transition: border-color 0.12s, transform 0.12s; }
+.project:hover { border-color: var(--accent); transform: translateY(-1px); }
+.project-top { display: flex; align-items: center; gap: 10px; }
+.project-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.project-top .project-name { flex: 1; min-width: 0; }
+.project-latest { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow { transition: border-color 0.12s; }
