@@ -466,6 +466,17 @@ async fn map_target(app: AppHandle, project: String) -> Result<String, String> {
     .await
 }
 
+/// Removes a leftover mapping brief from a project's folder (a run that never finished).
+#[tauri::command]
+async fn map_cancel(app: AppHandle, project: String) -> Result<bool, String> {
+    blocking(app, move |state| {
+        let folder = project_folder(state, &project)?.ok_or("This project's folder is unknown.")?;
+        let dir = starter::existing_dir(&folder)?;
+        Ok(starter::cancel(&dir))
+    })
+    .await
+}
+
 /// The mapping prompt, for "Copy prompt" on a project without a blueprint.
 #[tauri::command]
 fn map_prompt() -> String {
@@ -1196,6 +1207,7 @@ pub fn run() {
             project_blueprint,
             start_prompt,
             map_prompt,
+            map_cancel,
             map_target,
             map_project,
             start_project,

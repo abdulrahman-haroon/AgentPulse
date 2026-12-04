@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-map-cancel"
+description = "Enables the map_cancel command without any pre-configured scope."
+commands.allow = ["map_cancel"]
+
+[[permission]]
+identifier = "deny-map-cancel"
+description = "Denies the map_cancel command without any pre-configured scope."
+commands.deny = ["map_cancel"]

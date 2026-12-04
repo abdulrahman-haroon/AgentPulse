@@ -194,6 +194,10 @@ pub fn prepare(dir: &Path, brief: &str) -> Result<bool, String> {
     Ok(created)
 }
 
+pub fn cancel(dir: &Path) -> bool {
+    fs::remove_file(dir.join(BRIEF_FILE)).is_ok()
+}
+
 pub fn undo(dir: &Path, created: bool) {
     let _ = fs::remove_file(dir.join(BRIEF_FILE));
     if created {
@@ -282,6 +286,17 @@ mod tests {
     fn reserved_names_with_trailing_space_are_refused() {
         let base = scratch("reserved");
         assert!(project_dir(&base.join("con .txt").to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn cancel_removes_only_the_brief() {
+        let base = scratch("cancel");
+        fs::write(base.join(BRIEF_FILE), "x").unwrap();
+        fs::write(base.join("keep.txt"), "y").unwrap();
+        assert!(cancel(&base));
+        assert!(!base.join(BRIEF_FILE).exists() && base.join("keep.txt").exists());
+        assert!(!cancel(&base));
         let _ = fs::remove_dir_all(base);
     }
 

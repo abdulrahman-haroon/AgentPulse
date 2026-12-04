@@ -15,6 +15,7 @@ pub struct Blueprint {
     pub diagram_error: Option<String>,
     pub stack: Vec<StackRow>,
     pub decisions: Vec<Decision>,
+    pub mapping: bool,
     pub sketch: Option<Diagram>,
     pub detected: Vec<String>,
 }
@@ -58,7 +59,7 @@ fn read_parts(folder: &Path) -> Blueprint {
         return Blueprint::default();
     }
     let dir = root.join("blueprint");
-    let mut out = Blueprint { folder_found: true, ..Default::default() };
+    let mut out = Blueprint { folder_found: true, mapping: root.join(crate::starter::BRIEF_FILE).is_file(), ..Default::default() };
 
     if let Some(text) = read_text(&root, &dir.join("architecture.md")) {
         out.has_blueprint = true;
@@ -128,6 +129,14 @@ mod tests {
         assert!(!read_blueprint(Path::new("relative/dir")).folder_found);
         assert!(!read_blueprint(Path::new(r"\server\share\app")).folder_found);
         assert!(!read_blueprint(Path::new("//server/share/app")).folder_found);
+    }
+
+    #[test]
+    fn mapping_is_true_while_the_brief_file_exists() {
+        let d = Dir::new("mapping");
+        assert!(!read_blueprint(&d.0).mapping);
+        d.write(crate::starter::BRIEF_FILE, "x");
+        assert!(read_blueprint(&d.0).mapping);
     }
 
     #[test]

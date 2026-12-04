@@ -30,6 +30,7 @@
     "allow-project-blueprint",
     "allow-start-prompt",
     "allow-map-prompt",
+    "allow-map-cancel",
     "allow-map-target",
     "allow-map-project",
     "allow-start-project",
