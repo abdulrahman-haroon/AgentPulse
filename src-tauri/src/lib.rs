@@ -1,5 +1,6 @@
 mod actions;
 mod alerts;
+mod blueprint;
 mod codex;
 mod copilot;
 mod events;
