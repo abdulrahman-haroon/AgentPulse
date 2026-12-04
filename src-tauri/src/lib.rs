@@ -986,8 +986,8 @@ fn rect_cover(cx: f32, cy: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> f
 
 fn tray_icon(light: [u8; 3], badge: bool) -> Image<'static> {
     const N: usize = 32;
-    const BG: [u8; 3] = [0x1c, 0x1b, 0x18];
-    const PAPER: [u8; 3] = [0xf3, 0xf1, 0xec];
+    const BG: [u8; 3] = [0x15, 0x1a, 0x23];
+    const PAPER: [u8; 3] = [0xee, 0xf2, 0xf7];
     const QUIET_PANE: [u8; 3] = [0x9a, 0x97, 0x90];
     const DOT: [u8; 3] = [0x34, 0xd3, 0x99];
     const DOT_AT: (f32, f32) = (25.5, 6.5);
@@ -1351,8 +1351,8 @@ mod tests {
         assert_eq!(at(16, 2)[3], 255); // inside the square
         assert_eq!(&at(9, 16)[..3], &WORKING); // the status pane
         assert_eq!(&at(17, 13)[..3], &[0x9a, 0x97, 0x90]); // a quiet pane
-        assert_eq!(&at(16, 27)[..3], &[0xf3, 0xf1, 0xec]); // the ledge
-        assert_eq!(&at(25, 6)[..3], &[0x1c, 0x1b, 0x18]); // no badge: plain tile there
+        assert_eq!(&at(16, 27)[..3], &[0xee, 0xf2, 0xf7]); // the ledge
+        assert_eq!(&at(25, 6)[..3], &[0x15, 0x1a, 0x23]); // no badge: plain tile there
     }
 
     #[test]
