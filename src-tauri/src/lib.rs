@@ -15,6 +15,7 @@ mod push;
 mod recap;
 mod settings;
 mod sound;
+mod starter;
 mod stats;
 mod transcript;
 
