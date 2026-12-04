@@ -9,6 +9,7 @@ const MIN_W = 112;
 const MAX_W = 200;
 const CHAR_W = 7.4;
 const GAP_ALONG = 84;
+const GAP_LABELLED = 132;
 const GAP_ACROSS = 28;
 const SWEEPS = 4;
 
@@ -43,7 +44,7 @@ function order(diagram: Diagram, rank: Map<string, number>): string[][] {
     const r = rank.get(n.id) ?? 0;
     (rows[r] ??= []).push(n.id);
   }
-  const groupOf = new Map(diagram.nodes.map((n) => [n.id, groupIndex.get(n.group ?? "") ?? 0]));
+  const groupOf = new Map(diagram.nodes.map((n) => [n.id, groupIndex.get(n.group ?? "") ?? 1e9]));
   const neighbours = new Map<string, string[]>(diagram.nodes.map((n) => [n.id, []]));
   for (const e of diagram.edges) {
     if (e.from === e.to) continue;
@@ -85,9 +86,10 @@ export function layout(diagram: Diagram): Layout {
 
   const spans = rows.map((row) => row.reduce((s, id) => s + across(id), 0) + Math.max(0, row.length - 1) * GAP_ACROSS);
   const total = Math.max(0, ...spans);
+  const gap = diagram.edges.some((e) => e.label) ? GAP_LABELLED : GAP_ALONG;
   const depths = rows.map((row) => Math.max(0, ...row.map(along)));
   const starts: number[] = [];
-  depths.reduce((pos, d, i) => ((starts[i] = pos), pos + d + GAP_ALONG), 0);
+  depths.reduce((pos, d, i) => ((starts[i] = pos), pos + d + gap), 0);
   const length = depths.length ? starts[depths.length - 1] + depths[depths.length - 1] : 0;
 
   const placed = new Map<string, Placed>();

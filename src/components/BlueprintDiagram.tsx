@@ -23,7 +23,12 @@ export function BlueprintDiagram({ diagram }: { diagram: Diagram }) {
       const y1 = Math.min(...members.map((m) => m.y)) - GROUP_PAD - 14;
       const x2 = Math.max(...members.map((m) => m.x + m.w)) + GROUP_PAD;
       const y2 = Math.max(...members.map((m) => m.y + m.h)) + GROUP_PAD;
-      return { g, x1, y1, x2, y2 };
+      const clear = diagram.nodes.every((n) => {
+        if (n.group === g.id) return true;
+        const p = placed.get(n.id)!;
+        return p.x + p.w < x1 || p.x > x2 || p.y + p.h < y1 || p.y > y2;
+      });
+      return { g, x1, y1, x2, y2, clear };
     })
     .filter((g) => g !== null);
   const margin = PAD + GROUP_PAD + 14;
@@ -40,7 +45,7 @@ export function BlueprintDiagram({ diagram }: { diagram: Diagram }) {
           <path d="M0 1L10 5L0 9z" className="bp-arrowhead" />
         </marker>
       </defs>
-      {groups.map(({ g, x1, y1, x2, y2 }) => (
+      {groups.filter((g) => g.clear).map(({ g, x1, y1, x2, y2 }) => (
         <g key={g.id}>
           <rect className="bp-group" x={x1} y={y1} width={x2 - x1} height={y2 - y1} rx={14} />
           <text className="bp-group-title" x={x1 + 12} y={y1 + 16}>{clip(g.title, 32)}</text>
@@ -70,6 +75,9 @@ export function BlueprintDiagram({ diagram }: { diagram: Diagram }) {
             <text className="bp-label" x={p.x + p.w / 2} y={p.y + p.h / 2} textAnchor="middle" dominantBaseline="central">
               {clip(n.label, Math.floor((p.w - 20) / 7.4))}
             </text>
+            {n.group && !groups.find((g) => g.g.id === n.group)?.clear && (
+              <text className="bp-group-title" x={p.x + 4} y={p.y - 5}>{clip(diagram.groups.find((g) => g.id === n.group)?.title ?? "", 18)}</text>
+            )}
             <title>{n.label}{n.external ? " (outside this repo)" : ""}</title>
           </g>
         );
