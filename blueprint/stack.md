@@ -8,3 +8,6 @@
 | TypeScript | 7 | typed command bindings | https://www.typescriptlang.org | 2026-12-04 |
 | Vite | 8 | frontend build | https://vite.dev | 2026-12-04 |
 | jiff | 1 | time zones and calendar days, replaced chrono | https://docs.rs/jiff | 2026-12-04 |
+| GitHub CLI | 2 | optional read-only GitHub activity and on-demand PR previews | https://cli.github.com | 2026-12-05 |
+| serde | 1 | typed local session usage, including optional Copilot credits | https://serde.rs | 2026-12-05 |
+| SVG | browser | local dashboard charts and interactive architecture diagrams, without a chart library | https://developer.mozilla.org/en-US/docs/Web/SVG | 2026-12-05 |

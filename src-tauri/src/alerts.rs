@@ -163,7 +163,7 @@ mod tests {
     }
 
     fn req(session: &str, project: &str, ts: &str, cost: f64) -> Request {
-        Request { provider: Provider::Claude, key: None, ts: at(ts), session: session.into(), project: project.into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: 0.0 }
+        Request { provider: Provider::Claude, key: None, ts: at(ts), session: session.into(), project: project.into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: None }
     }
 
     fn run(s: &AlertSettings, requests: &[Request], sessions: &[SessionView], limits: &[PlanLimit], sent: &HashSet<String>) -> Vec<(String, Alert)> {
@@ -195,7 +195,7 @@ mod tests {
     fn stuck_only_for_silent_working_sessions() {
         let view = |id: &str, state: &'static str, last: &str| SessionView {
             id: id.into(), title: String::new(), project: "web".into(), state, message: String::new(), started: last.into(), last_active: last.into(),
-            state_since: None, cost: 0.0, requests: 1, model: String::new(), entrypoint: String::new(), provider: Provider::Claude, agents: vec![], agents_running: 0, agents_total: 0, background: 0, has_terminal: false, muted: None, closed: None, can_stop: false,
+            state_since: None, cost: 0.0, requests: 1, ai_credits: None, model: String::new(), entrypoint: String::new(), provider: Provider::Claude, agents: vec![], agents_running: 0, agents_total: 0, background: 0, has_terminal: false, muted: None, closed: None, can_stop: false,
         };
         let sessions = [
             view("silent", "working", "2026-06-16T11:30:00Z"),

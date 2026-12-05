@@ -53,7 +53,7 @@ pub fn mark_visual_studio(d: &mut FileData, session: &str) {
 }
 
 /// One billed request (or, for Visual Studio, one finished task).
-fn push_usage(d: &mut FileData, session: &str, id: Option<&str>, ts: Timestamp, model: Option<&str>, (input, output): (u64, u64), nano_aiu: f64) {
+fn push_usage(d: &mut FileData, session: &str, id: Option<&str>, ts: Timestamp, model: Option<&str>, (input, output): (u64, u64), nano_aiu: Option<f64>) {
     let cwd = d.meta.get(session).map(|m| m.cwd.as_str()).unwrap_or_default();
     let project = if cwd.is_empty() { "unknown".to_string() } else { logs::project_name(cwd) };
     let model = model.map(str::to_string).or_else(|| d.model.clone()).unwrap_or_else(|| "copilot".into());
@@ -69,7 +69,7 @@ fn push_usage(d: &mut FileData, session: &str, id: Option<&str>, ts: Timestamp, 
         cost: None,
         cache_saved: 0.0,
         // Nano AI units; 1e9 = one GitHub AI credit ($0.01).
-        ai_credits: nano_aiu / 1e9,
+        ai_credits: nano_aiu.map(|n| n / 1e9),
     });
 }
 
@@ -173,7 +173,7 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
                 let used = total.saturating_sub(d.total);
                 d.total = total;
                 if used > 0 {
-                    push_usage(d, session, v["id"].as_str(), ts, None, (0, 0), used as f64);
+                    push_usage(d, session, v["id"].as_str(), ts, None, (0, 0), Some(used as f64));
                 }
             }
         }
@@ -186,7 +186,7 @@ pub fn ingest(d: &mut FileData, line: &str, session: &str) {
             let Some(ts) = ts else { return };
             let u = &p["usage"];
             let n = |k: &str| u[k].as_u64().unwrap_or(0);
-            let nano = u["copilotUsage"]["totalNanoAiu"].as_f64().unwrap_or(0.0);
+            let nano = u["copilotUsage"]["totalNanoAiu"].as_f64().filter(|n| n.is_finite() && *n >= 0.0);
             push_usage(d, session, v["id"].as_str(), ts, text(u, &["model", "responseModel"]), (n("inputTokens"), n("outputTokens")), nano);
         }
         "subagent.started" | "subagent.completed" | "subagent.failed" => {
@@ -242,9 +242,19 @@ mod tests {
         assert_eq!(d.titles["cs1"], "add rate limiting");
         let r = &d.requests[0];
         assert_eq!((d.requests.len(), r.output, r.tokens, r.model.as_str(), r.project.as_str(), r.cost), (1, 120, 1120, "gpt-6.1-terra", "api-gateway", None));
-        assert_eq!(r.ai_credits, 2.5);
+        assert_eq!(r.ai_credits, Some(2.5));
         let a = &d.agents["t1"];
         assert_eq!((a.kind.as_str(), a.description.as_str(), a.background, a.finished), ("explore", "Find the router", true, false));
+    }
+
+    #[test]
+    fn credit_field_distinguishes_zero_from_missing_or_invalid() {
+        let line = |id, usage| format!(r#"{{"type":"session.usage_record","data":{{"usage":{usage}}},"id":"{id}","timestamp":"2026-06-15T12:00:09Z"}}"#);
+        let mut d = feed(&[START]);
+        for (id, usage) in [("a", r#"{"copilotUsage":{"totalNanoAiu":0}}"#), ("b", r#"{}"#), ("c", r#"{"copilotUsage":{"totalNanoAiu":-1}}"#)] {
+            ingest(&mut d, &line(id, usage), "cs1");
+        }
+        assert_eq!(d.requests.iter().map(|r| r.ai_credits).collect::<Vec<_>>(), [Some(0.0), None, None]);
     }
 
     #[test]
@@ -255,7 +265,7 @@ mod tests {
             let line = format!(r#"{{"type":"session.usage_checkpoint","data":{{"totalNanoAiu":{total}}},"id":"{id}","timestamp":"2026-06-15T12:01:00Z"}}"#);
             ingest(&mut d, &line, "cs1");
         }
-        assert_eq!(d.requests.iter().map(|r| r.ai_credits).collect::<Vec<_>>(), [2.0, 3.0]);
+        assert_eq!(d.requests.iter().map(|r| r.ai_credits).collect::<Vec<_>>(), [Some(2.0), Some(3.0)]);
         assert_eq!((d.meta["cs1"].entrypoint.as_str(), d.meta["cs1"].last_stop.as_deref()), (VISUAL_STUDIO, Some("end_turn")));
         // CLI sessions report usage per request; their checkpoints must not count twice
         let cli = feed(&[START, r#"{"type":"session.usage_checkpoint","data":{"totalNanoAiu":9},"id":"d","timestamp":"2026-06-15T12:01:00Z"}"#]);

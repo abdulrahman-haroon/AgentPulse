@@ -24,6 +24,13 @@ pub struct DayPoint {
     pub date: String,
     pub cost: f64,
     pub tokens: u64,
+    pub requests: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct CreditUsage {
+    pub used: f64,
+    pub partial: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -39,6 +46,7 @@ pub struct SessionView {
     pub state_since: Option<String>,
     pub cost: f64,
     pub requests: u64,
+    pub ai_credits: Option<CreditUsage>,
     pub model: String,
     /// "cli", "claude-vscode", ... decides how "Open" works.
     pub entrypoint: String,
@@ -180,6 +188,7 @@ pub fn still_unchecked(hook: Option<State>, log: Option<&str>) -> bool {
 #[derive(Serialize, Debug)]
 pub struct Dashboard {
     pub today_cost: f64,
+    pub month_cost: f64,
     pub today_tokens: u64,
     pub today_requests: u64,
     pub today_sessions: usize,
@@ -259,6 +268,8 @@ struct Agg<'a> {
     cost: f64,
     tokens: u64,
     requests: u64,
+    credits: Option<f64>,
+    credits_missing: bool,
     project: &'a str,
     model: &'a str,
     provider: Provider,
@@ -266,7 +277,7 @@ struct Agg<'a> {
 
 impl<'a> Agg<'a> {
     fn new(r: &'a Request) -> Self {
-        Agg { first: r.ts, last: r.ts, cost: 0.0, tokens: 0, requests: 0, project: &r.project, model: &r.model, provider: r.provider }
+        Agg { first: r.ts, last: r.ts, cost: 0.0, tokens: 0, requests: 0, credits: None, credits_missing: false, project: &r.project, model: &r.model, provider: r.provider }
     }
 }
 
@@ -315,6 +326,7 @@ pub struct SessionRow {
     pub requests: u64,
     pub cost: f64,
     pub tokens: u64,
+    pub ai_credits: Option<CreditUsage>,
     pub model: String,
     pub entrypoint: String,
     pub last_prompt: String,
@@ -351,6 +363,7 @@ pub fn history<'a>(
                 requests: a.requests,
                 cost: a.cost,
                 tokens: a.tokens,
+                ai_credits: a.credit_usage(),
                 model: main_model(m.copied()).unwrap_or_else(|| a.model.to_string()),
                 entrypoint: m.map(|m| m.entrypoint.clone()).unwrap_or_default(),
                 last_prompt: m.map(|m| m.last_prompt.clone()).unwrap_or_default(),
@@ -377,6 +390,16 @@ impl<'a> Agg<'a> {
         self.cost += r.cost.unwrap_or(0.0);
         self.tokens += r.tokens;
         self.requests += 1;
+        if r.provider == Provider::Copilot {
+            match r.ai_credits {
+                Some(credits) => *self.credits.get_or_insert(0.0) += credits,
+                None => self.credits_missing = true,
+            }
+        }
+    }
+
+    fn credit_usage(&self) -> Option<CreditUsage> {
+        self.credits.map(|used| CreditUsage { used, partial: self.credits_missing })
     }
 }
 
@@ -398,6 +421,7 @@ pub fn build<'a>(
     let hour_ago = now_ts - SignedDuration::from_hours(1);
     let mut d = Dashboard {
         today_cost: 0.0,
+        month_cost: 0.0,
         today_tokens: 0,
         today_requests: 0,
         today_sessions: 0,
@@ -408,7 +432,7 @@ pub fn build<'a>(
         models_today: vec![],
         daily: (0..HISTORY_DAYS)
             .rev()
-            .map(|i| DayPoint { date: today.checked_sub(i.days()).map(|d| d.to_string()).unwrap_or_default(), cost: 0.0, tokens: 0 })
+            .map(|i| DayPoint { date: today.checked_sub(i.days()).map(|d| d.to_string()).unwrap_or_default(), cost: 0.0, tokens: 0, requests: 0 })
             .collect(),
         projects: vec![],
         heatmap: vec![[0; 24]; 7],
@@ -436,6 +460,9 @@ pub fn build<'a>(
         let local = r.ts.to_zoned_datetime(tz.clone());
         let date = local.date();
         let age = date.until(today).map(|s| i64::from(s.get_days())).unwrap_or(-1);
+        if age >= 0 && date.year() == today.year() && date.month() == today.month() {
+            d.month_cost += r.cost.unwrap_or(0.0);
+        }
         if !(0..HISTORY_DAYS).contains(&age) {
             continue;
         }
@@ -443,6 +470,7 @@ pub fn build<'a>(
         let day = &mut d.daily[(HISTORY_DAYS - 1 - age) as usize];
         day.cost += cost;
         day.tokens += r.tokens;
+        day.requests += 1;
         d.heatmap[local.weekday().to_monday_zero_offset() as usize][local.hour() as usize] += 1;
         sessions.entry(&r.session).or_insert_with(|| Agg::new(r)).add(r);
 
@@ -537,6 +565,7 @@ pub fn build<'a>(
             state_since: hook.map(|h| h.since.to_string()),
             cost: agg.map_or(0.0, |a| a.cost),
             requests: agg.map_or(0, |a| a.requests),
+            ai_credits: agg.and_then(|a| a.credit_usage()),
             model: main_model(m).or(agg.map(|a| a.model.to_string())).unwrap_or_default(),
             entrypoint: m.map(|m| m.entrypoint.clone()).unwrap_or_default(),
             provider: agg.map(|a| a.provider).or(m.map(|m| m.provider)).unwrap_or_default(),
@@ -580,7 +609,7 @@ mod tests {
             output,
             cost: Some(cost),
             cache_saved: 1.0,
-            ai_credits: 0.0,
+            ai_credits: None,
         }
     }
 
@@ -623,6 +652,54 @@ mod tests {
         assert_eq!(d.daily.last().unwrap().cost, 2.0);
         assert_eq!(d.projects[0].cost, 7.0);
         assert_eq!(d.heatmap.iter().flatten().sum::<u32>(), 2);
+    }
+
+    #[test]
+    fn session_credits_are_deduplicated_and_mark_missing_values() {
+        let now = noon();
+        let copilot = |key, session, credits| {
+            let mut r = req(key, session, ago(&now, 60), 0.0, 0);
+            r.provider = Provider::Copilot;
+            r.ai_credits = credits;
+            r
+        };
+        let reqs = [
+            copilot("a", "partial", Some(1.25)),
+            copilot("a", "partial", Some(1.25)),
+            copilot("b", "partial", None),
+            copilot("c", "free", Some(0.0)),
+            copilot("d", "unknown", None),
+            req("e", "claude", ago(&now, 60), 5.0, 0),
+        ];
+        let dashboard = build(reqs.iter(), &HashMap::new(), &HashMap::new(), &[], &HashMap::new(), &now);
+        let rows = history(reqs.iter(), &HashMap::new(), &HashMap::new(), &now);
+        let expected = [
+            ("partial", Some(CreditUsage { used: 1.25, partial: true })),
+            ("free", Some(CreditUsage { used: 0.0, partial: false })),
+            ("unknown", None),
+            ("claude", None),
+        ];
+        for (id, credits) in expected {
+            assert_eq!(dashboard.sessions.iter().find(|s| s.id == id).unwrap().ai_credits, credits);
+            assert_eq!(rows.iter().find(|s| s.id == id).unwrap().ai_credits, credits);
+        }
+        assert_eq!(dashboard.sessions.iter().find(|s| s.id == "partial").unwrap().requests, 2);
+        assert_eq!(serde_json::from_str::<SessionRow>("{}").unwrap().ai_credits, None);
+    }
+
+    #[test]
+    fn month_includes_first_day_on_the_thirty_first_and_free_requests_count() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let now = jiff::civil::date(2026, 5, 31).at(12, 0, 0, 0).to_zoned_datetime(tz.clone()).unwrap();
+        let first = jiff::civil::date(2026, 5, 1).at(12, 0, 0, 0).to_zoned_datetime(tz).unwrap().timestamp();
+        let mut free = req("free", "s2", now.timestamp(), 0.0, 0);
+        free.provider = Provider::Copilot;
+        free.tokens = 0;
+        let reqs = [req("first", "s1", first, 3.0, 1), free];
+        let d = build(reqs.iter(), &HashMap::new(), &HashMap::new(), &[], &HashMap::new(), &now);
+        assert_eq!(d.month_cost, 3.0);
+        assert_eq!(d.daily.iter().map(|day| day.cost).sum::<f64>(), 0.0);
+        assert_eq!(d.daily.last().unwrap().requests, 1);
     }
 
     /// Opt-in smoke test on the developer's own logs; prints counts only, never content.
@@ -735,6 +812,7 @@ mod tests {
             state_since: None,
             cost: 0.0,
             requests: 0,
+            ai_credits: None,
             model: String::new(),
             entrypoint: String::new(),
             provider: Provider::Claude,

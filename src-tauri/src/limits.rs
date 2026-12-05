@@ -189,7 +189,7 @@ pub fn copilot<'a>(requests: impl Iterator<Item = &'a Request>, allowance: u64, 
     let start = today.first_of_month().to_zoned_datetime(TimeZone::UTC).ok()?;
     let next = start.checked_add(1.month()).ok()?;
     let (start, next) = (start.timestamp(), next.timestamp());
-    let used: f64 = requests.filter(|r| r.provider == Provider::Copilot && r.ts >= start && r.ts < next).map(|r| r.ai_credits).sum();
+    let used: f64 = requests.filter(|r| r.provider == Provider::Copilot && r.ts >= start && r.ts < next).filter_map(|r| r.ai_credits).sum();
     Some(PlanLimit {
         provider: Provider::Copilot,
         window: "Monthly credits".into(),
@@ -271,7 +271,7 @@ mod tests {
             output: 0,
             cost: None,
             cache_saved: 0.0,
-            ai_credits,
+            ai_credits: Some(ai_credits),
         };
         let reqs = [
             r(Provider::Copilot, "2026-05-31T23:59:59Z", 9_000.0), // last month
@@ -288,7 +288,7 @@ mod tests {
     }
 
     fn req(at: &str, cost: f64) -> Request {
-        Request { provider: Provider::Claude, key: None, ts: ts(at), session: "s".into(), project: "p".into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: 0.0 }
+        Request { provider: Provider::Claude, key: None, ts: ts(at), session: "s".into(), project: "p".into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: None }
     }
 
     #[test]

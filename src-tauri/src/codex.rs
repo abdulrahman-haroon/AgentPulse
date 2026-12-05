@@ -77,7 +77,7 @@ pub fn ingest(d: &mut FileData, line: &str, fallback: &str) {
                         output,
                         cost: pricing::openai_cost(&model, input, cached, output),
                         cache_saved: pricing::openai_cache_savings(&model, input, cached),
-                        ai_credits: 0.0,
+                        ai_credits: None,
                         model,
                     });
                 }

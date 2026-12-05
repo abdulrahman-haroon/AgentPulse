@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 // Mirrors stats::Dashboard in src-tauri/src/stats.rs.
 export type NameValue = { name: string; cost: number; tokens: number };
-export type DayPoint = { date: string; cost: number; tokens: number };
+export type DayPoint = { date: string; cost: number; tokens: number; requests: number };
 export type SessionState = "working" | "needs_you" | "done" | "idle";
 export type Provider = "claude" | "codex" | "copilot";
 /** A sub-agent (Claude Code Task/Agent tool, Copilot subagent) working for a session. */
@@ -22,6 +22,7 @@ export type Agent = {
 /** `detail`: e.g. "$314 of $500"; `as_of`: when the agent last reported it; `estimate`: computed by AgentPulse, not reported. */
 export type PlanLimit = { provider: Provider; window: string; used_percent: number; resets_at: string | null; detail: string | null; as_of: string | null; estimate: boolean };
 export type Source = { provider: Provider; label: string; path: string; found: boolean };
+export type CreditUsage = { used: number; partial: boolean };
 export type Session = {
   id: string;
   title: string;
@@ -34,6 +35,7 @@ export type Session = {
   state_since: string | null;
   cost: number;
   requests: number;
+  ai_credits: CreditUsage | null;
   model: string;
   /** "cli", "claude-vscode", ... */
   entrypoint: string;
@@ -72,6 +74,7 @@ export type Approval = {
 };
 export type Dashboard = {
   today_cost: number;
+  month_cost: number;
   today_tokens: number;
   today_requests: number;
   today_sessions: number;
@@ -109,6 +112,7 @@ export type SessionRow = {
   requests: number;
   cost: number;
   tokens: number;
+  ai_credits: CreditUsage | null;
   model: string;
   entrypoint: string;
   last_prompt: string;
@@ -296,6 +300,8 @@ export const calibrateClaude = (fiveHourPercent: number | null, weeklyPercent: n
 
 export type GithubStats = { signed_in: string[]; active: string | null; profiles: import("./githubStats").Profile[]; repos: import("./githubStats").Repo[]; since: string; fetched_at: string; checked: number; unmatched: string[] };
 export const githubStats = (refresh: boolean) => invoke<GithubStats>("github_stats", { refresh });
+export type GithubPreviewFile = { filename: string; status: string; additions: number; deletions: number; patch: string | null; truncated: boolean };
+export const githubPullPreview = (repo: string, number: number) => invoke<GithubPreviewFile[]>("github_pull_preview", { repo, number });
 export const githubConnect = () => invoke("github_connect");
 export type GithubProgress = { done: number; total: number; phase: string; running: boolean };
 export type BackgroundTask = { id: string; label: string; done: number; total: number };

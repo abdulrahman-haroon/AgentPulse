@@ -47,8 +47,8 @@ pub struct Request {
     pub output: u64,
     pub cost: Option<f64>,
     pub cache_saved: f64,
-    /// GitHub AI credits this request used (Copilot only; 0 for other agents).
-    pub ai_credits: f64,
+    /// GitHub AI credits, if reported by Copilot.
+    pub ai_credits: Option<f64>,
 }
 
 /// Where a session lives and how its last reply ended.
@@ -334,7 +334,7 @@ impl FileData {
             output: t.output,
             cost: pricing::cost(&model, &t, fast),
             cache_saved: pricing::cache_savings(&model, &t, fast),
-            ai_credits: 0.0,
+            ai_credits: None,
             model,
         };
         self.push_request(req);
