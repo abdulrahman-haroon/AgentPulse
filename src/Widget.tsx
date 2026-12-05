@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
+import { focusSession, markAllChecked, openDashboard, setSound, stopSession, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
 import { duration, money, since, tokens } from "./format";
-import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, FolderIcon, GraphIcon, ListIcon, SlidersIcon, SpinIcon } from "./components/Icons";
+import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, FolderIcon, GraphIcon, ListIcon, SlidersIcon, SpinIcon, StopIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
 import { AgentList, providerName } from "./components/Agents";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { Logo } from "./components/Logo";
-import { MuteControl } from "./components/SessionCard";
+import { ClosedChip, MuteControl } from "./components/SessionCard";
 
 const COMPACT_KEY = "agentpulse.widgetCompact";
 const WIDENED_KEY = "agentpulse.widgetWidened";
@@ -75,6 +75,7 @@ function groupByAgent(d: Dashboard, unchecked: Set<string>): Group[] {
 /** Always-on-top companion: what needs you, what's running per agent (sub-agents too), today's spend. */
 export default function Widget() {
   const [fast, setFast] = useState(false);
+  const [stopAsk, setStopAsk] = useState<string | null>(null);
   const { data, reload } = useDashboard(fast ? 1500 : 3000);
   const [compact, setCompact] = useState(() => load(COMPACT_KEY, false));
   const [graph, setGraph] = useState(() => load(GRAPH_KEY, false));
@@ -315,6 +316,7 @@ export default function Widget() {
                                 <span className="wv-project" title="Repository"><FolderIcon size={12} />{s.project || "unknown project"}</span>
                                 {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
                                 <span>{where(s)}</span>
+                                {s.closed && <ClosedChip closed={s.closed} />}
                                 {s.muted && <span>muted</span>}
                                 {twins.has(`${s.project}\n${s.title}`) && <span>started {CLOCK.format(new Date(s.started))}</span>}
                               </span>
@@ -326,6 +328,14 @@ export default function Widget() {
                             </span>
                           </button>
                           <div className="w-actions">
+                            {s.can_stop && (stopAsk === s.id ? (
+                              <span className="w-chips" role="alertdialog" aria-label="Stop this session">
+                                <button type="button" className="w-chip w-chip-danger" title="Ends the Claude Code program in its terminal. Files it already wrote stay." onClick={() => { setStopAsk(null); rowAction(s.id, () => stopSession(s.id)); }}>Stop session?</button>
+                                <button type="button" className="w-btn" aria-label="Keep it running" onClick={() => setStopAsk(null)}><CloseIcon size={12} /></button>
+                              </span>
+                            ) : (
+                              <button type="button" className="w-btn" aria-label="Stop session" title="End this Claude Code session" onClick={() => setStopAsk(s.id)}><StopIcon size={13} /></button>
+                            ))}
                             <MuteControl compact s={s} run={async (f) => rowAction(s.id, f)} />
                             {s.state === "done" && (
                               <button className="w-btn" aria-label={`Dismiss ${s.title}`} title="Dismiss until it does something new" onClick={() => dismiss(s)}>

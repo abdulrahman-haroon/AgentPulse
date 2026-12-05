@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cancelReply, dismissReply, focusSession, openSession, sendReply, setMute, type PermissionMode, type Reply, type Session } from "../api";
+import { cancelReply, dismissReply, focusSession, openSession, sendReply, setMute, stopSession, type PermissionMode, type Reply, type Session } from "../api";
 import { money, since } from "../format";
 import { StatusBadge } from "./StatusBadge";
 import { BellOffIcon, CloseIcon, SpinIcon } from "./Icons";
@@ -30,6 +30,14 @@ const MUTES: [string, string, string][] = [
   ["project:60", "This project, 1 hour", "Project 1h"],
   ["project:0", "This project, until unmuted", "Project, always"],
 ];
+
+export function ClosedChip({ closed }: { closed: "closed" | "stopped" }) {
+  return closed === "stopped" ? (
+    <span className="closed-chip" title="You stopped this session from Jharoka, so it can't be working. It shows as idle until it does something new.">Stopped by you</span>
+  ) : (
+    <span className="closed-chip" title="Its terminal window or the Claude Code program was closed, so it can't be working. Jharoka shows it as idle.">Terminal closed</span>
+  );
+}
 
 export function MuteControl({ s, run, compact = false }: { s: Session; run: (f: () => Promise<unknown>) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -105,6 +113,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
   const [mode, setMode] = useState<PermissionMode>("default");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   const canReply = s.provider === "claude" && (s.state === "done" || s.state === "idle") && reply?.status !== "running";
   const open = openLabel(s);
@@ -142,7 +151,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
           <span>{s.project || "unknown project"}</span>
           {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
           {s.provider === "claude" && <span>{s.entrypoint.includes("vscode") ? "VS Code" : "terminal"}</span>}
-          <span>{timeLabel(s, now)}</span>
+          {s.closed ? <ClosedChip closed={s.closed} /> : <span>{timeLabel(s, now)}</span>}
           <AgentChip running={s.agents_running} total={s.agents_total} />
         </p>
         {s.state === "needs_you" && s.message && <p className="session-message">{s.message}</p>}
@@ -160,10 +169,26 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
         <span className="session-actions">
           {s.has_terminal && <button className="ghost" disabled={busy} onClick={() => run(() => focusSession(s.id))}>Show terminal</button>}
           {open && <button className="ghost" disabled={busy} onClick={() => run(() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)))}>{open}</button>}
+          {s.can_stop && !stopping && <button className="ghost danger-ghost" title="End this Claude Code session. Click to see what that does." onClick={() => setStopping(true)}>Stop</button>}
           {canReply && !composing && <button className="primary" onClick={() => setComposing(true)}>Reply</button>}
           <MuteControl compact s={s} run={run} />
         </span>
       </div>
+
+      {stopping && (
+        <div className="stop-panel live-wide" role="alertdialog" aria-label="Stop this session">
+          <p><strong>Stop “{s.title}”?</strong></p>
+          <ul>
+            <li>Ends the Claude Code program running in its terminal, and any command it is in the middle of.</li>
+            <li>Files it already wrote stay exactly as they are. Whatever it was about to do is not done.</li>
+            <li>You can continue the conversation later with “Resume in terminal”.</li>
+          </ul>
+          <div className="composer-buttons">
+            <button type="button" className="danger" disabled={busy} onClick={async () => { if (await run(() => stopSession(s.id))) setStopping(false); }}>Stop session</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => setStopping(false)}>Keep it running</button>
+          </div>
+        </div>
+      )}
 
       {composing && canReply && (
         <div className="composer live-wide">

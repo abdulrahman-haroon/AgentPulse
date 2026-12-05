@@ -36,6 +36,19 @@ function Get-TerminalWindow {
     }
 }
 
+# The agent's own process (Claude Code): the nearest parent that is claude or node. One number leaves this function.
+function Get-AgentProcessId {
+    $id = $PID
+    for ($i = 0; $i -lt 8; $i++) {
+        $parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -Property ParentProcessId).ParentProcessId
+        if (-not $parent) { break }
+        $p = Get-Process -Id $parent -ErrorAction SilentlyContinue
+        if (-not $p) { break }
+        if ($p.ProcessName -in 'claude', 'node') { return [int]$p.Id }
+        $id = $parent
+    }
+}
+
 function Test-AgentPulseRunning { [bool](Get-Process -Name 'AgentPulse' -ErrorAction SilentlyContinue) }
 
 try {
@@ -100,6 +113,8 @@ try {
         try {
             $term = Get-TerminalWindow
             if ($term) { $fields['term_window'] = $term.window; $fields['term_pid'] = $term.pid }
+            $agent = Get-AgentProcessId
+            if ($agent) { $fields['agent_pid'] = $agent }
         } catch { }
     }
     Add-AgentPulseEvent $fields

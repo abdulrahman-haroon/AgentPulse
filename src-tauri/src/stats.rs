@@ -55,6 +55,10 @@ pub struct SessionView {
     pub has_terminal: bool,
     /// "session" or "project" while muted.
     pub muted: Option<&'static str>,
+    /// Why a session that looked busy is shown as idle: "closed" (its terminal or process is gone) or "stopped" (the user stopped it).
+    pub closed: Option<&'static str>,
+    /// Jharoka can end this session's Claude Code process (terminal session, still running, process known).
+    pub can_stop: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -536,6 +540,8 @@ pub fn build<'a>(
             background: 0,
             has_terminal: false,
             muted: None,
+            closed: None,
+            can_stop: false,
         });
     }
     let rank = |s: &str| match s {
@@ -582,7 +588,7 @@ mod tests {
     }
 
     fn live(state: State, since: Timestamp) -> Live {
-        Live { state, since, project: "demo".into(), message: "Allow Bash?".into(), terminal: None }
+        Live { state, since, project: "demo".into(), message: "Allow Bash?".into(), terminal: None, agent_pid: None }
     }
 
     #[test]
@@ -723,6 +729,8 @@ mod tests {
             agents_total: 0,
             background: 0,
             has_terminal: false,
+            closed: None,
+            can_stop: false,
         };
         let mut all = vec![
             view("new", "needs_you", "2026-06-15T11:00:00Z", None),

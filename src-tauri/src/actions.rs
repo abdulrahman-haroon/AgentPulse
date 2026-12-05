@@ -276,6 +276,78 @@ pub fn focus_visual_studio(_cwd: &str) -> Result<(), String> {
     Err("Visual Studio sessions can only be opened on Windows.".into())
 }
 
+/// The program name (no folder, no `.exe`, lowercase) of a running process, or None if it has ended.
+#[cfg(windows)]
+pub fn process_name(pid: u32) -> Option<String> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+        fn CloseHandle(handle: isize) -> i32;
+        fn GetExitCodeProcess(handle: isize, code: *mut u32) -> i32;
+        fn QueryFullProcessImageNameW(handle: isize, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    }
+    const QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    // SAFETY: the handle is closed before returning; every out pointer is valid for the call.
+    unsafe {
+        let handle = OpenProcess(QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle == 0 {
+            return None;
+        }
+        let mut code = 0u32;
+        let alive = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE;
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let named = alive && QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(handle);
+        named.then(|| {
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            let file = path.rsplit(['\\', '/']).next().unwrap_or("");
+            file.trim_end_matches(".exe").to_ascii_lowercase()
+        })
+    }
+}
+#[cfg(not(windows))]
+pub fn process_name(_pid: u32) -> Option<String> {
+    None
+}
+
+/// The terminal window a session started in still exists and still belongs to the same process.
+#[cfg(windows)]
+pub fn terminal_open(window: i64, pid: u32) -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindowThreadProcessId(window: isize, pid: *mut u32) -> u32;
+    }
+    let mut owner = 0u32;
+    // SAFETY: `owner` is a valid out pointer; a stale handle returns 0 and leaves it unset.
+    unsafe { GetWindowThreadProcessId(window as isize, &mut owner) };
+    owner == pid
+}
+#[cfg(not(windows))]
+pub fn terminal_open(_window: i64, _pid: u32) -> bool {
+    true
+}
+
+/// Only Claude Code's own process can be ended from here: its program must still be `claude` or `node`.
+pub fn is_agent_process(pid: u32) -> bool {
+    process_name(pid).is_some_and(|n| matches!(n.as_str(), "claude" | "node"))
+}
+
+/// Ends a Claude Code terminal session: the process and whatever it started (a running command).
+/// Files it already wrote stay as they are.
+pub fn stop_agent(pid: u32) -> Result<(), String> {
+    if !is_agent_process(pid) {
+        return Err("That session is not running any more.".into());
+    }
+    let pid_text = pid.to_string();
+    let mut cmd = command(Path::new(if cfg!(windows) { "taskkill.exe" } else { "kill" }));
+    cmd.args(if cfg!(windows) { vec!["/PID", pid_text.as_str(), "/T", "/F"] } else { vec!["-TERM", pid_text.as_str()] }).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    flags(&mut cmd, CREATE_NO_WINDOW);
+    let status = cmd.status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err("Windows would not end that process.".into()) }
+}
+
 /// The user just clicked us, so we may hand focus on: without this, Windows won't let the
 /// already-running VS Code come to the front (its taskbar button only flashes).
 #[cfg(windows)]
@@ -817,5 +889,18 @@ mod tests {
         for bad in ["http://github.com/a/b", "https://github.com.evil.com/a", "https://github.com/", "https://github.com/a/../b", "https://github.com/a b", "file:///c/x", "https://github.com/a/b?x=1&y=2", "javascript:alert(1)"] {
             assert!(!valid_github_url(bad), "{bad}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn process_name_tells_running_from_ended_and_only_agents_can_be_stopped() {
+        let me = process_name(std::process::id()).expect("this test process is running");
+        assert!(!me.is_empty() && !me.ends_with(".exe"));
+        assert!(!is_agent_process(std::process::id()));
+        let mut child = std::process::Command::new("cmd.exe").args(["/C", "exit"]).spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert_eq!(process_name(pid), None);
+        assert!(stop_agent(pid).is_err());
     }
 }

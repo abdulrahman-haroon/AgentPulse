@@ -33,6 +33,8 @@ pub struct Live {
     pub message: String,
     /// (window handle, process id) of the terminal it started in, from the SessionStart hook.
     pub terminal: Option<(i64, u32)>,
+    /// Process id of the agent itself (Claude Code), from the SessionStart hook. What "Stop" ends.
+    pub agent_pid: Option<u32>,
 }
 
 pub type LiveStore = Arc<Mutex<HashMap<String, Live>>>;
@@ -68,6 +70,7 @@ pub struct HookEvent {
     // SessionStart only
     pub term_window: i64,
     pub term_pid: u32,
+    pub agent_pid: u32,
     // PermissionRequest / PermissionResolved / PermissionTimeout
     pub request_id: String,
     pub tool_name: String,
@@ -164,6 +167,7 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
     let prev = store.get(&e.session_id).map(|l| l.state);
     // Later events don't repeat it.
     let terminal = Some((e.term_window, e.term_pid)).filter(|(w, p)| *w > 0 && *p > 0).or_else(|| store.get(&e.session_id).and_then(|l| l.terminal));
+    let agent_pid = Some(e.agent_pid).filter(|p| *p > 0).or_else(|| store.get(&e.session_id).and_then(|l| l.agent_pid));
     let alert = |kind, title: String, body: String| Some(Alert { kind, project: project.clone(), title, body, session: e.session_id.clone(), took_secs: None });
     // Working since → now: how long the task that just finished ran.
     let took = store.get(&e.session_id).filter(|l| l.state == State::Working).map(|l| since.duration_since(l.since).as_secs()).filter(|s| *s >= 0);
@@ -184,7 +188,7 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
             let live_msg = format!("Wants to use {tool}");
             let a = alert(AlertKind::NeedsYou, format!("Approval needed: {project}"), body);
             if !e.session_id.is_empty() {
-                store.insert(e.session_id.clone(), Live { state: State::NeedsYou, since, project, message: live_msg, terminal });
+                store.insert(e.session_id.clone(), Live { state: State::NeedsYou, since, project, message: live_msg, terminal, agent_pid });
             }
             return a;
         }
@@ -195,7 +199,7 @@ pub fn apply(store: &mut HashMap<String, Live>, e: &HookEvent, now: Timestamp) -
         _ => return None,
     };
     if !e.session_id.is_empty() {
-        store.insert(e.session_id.clone(), Live { state, since, project, message, terminal });
+        store.insert(e.session_id.clone(), Live { state, since, project, message, terminal, agent_pid });
     }
     store.retain(|_, l| now.duration_since(l.since) < SignedDuration::from_hours(24));
     alert
@@ -310,6 +314,14 @@ mod tests {
         apply(&mut store, &start, Timestamp::now());
         apply(&mut store, &ev("UserPromptSubmit", "t"), Timestamp::now());
         assert_eq!(store["t"].terminal, Some((42, 7)));
+    }
+
+    #[test]
+    fn agent_process_is_remembered_from_session_start() {
+        let mut store = HashMap::new();
+        apply(&mut store, &HookEvent { agent_pid: 1234, ..ev("SessionStart", "a") }, Timestamp::now());
+        apply(&mut store, &ev("Stop", "a"), Timestamp::now());
+        assert_eq!(store["a"].agent_pid, Some(1234));
     }
 
     #[test]

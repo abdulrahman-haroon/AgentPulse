@@ -49,6 +49,8 @@ struct AppState {
     settings: Mutex<settings::Settings>,
     github: Mutex<Option<(std::time::Instant, github::GithubStats)>>,
     github_progress: github::Progress,
+    /// Sessions the user stopped from here, and when: shown as idle until they do something new.
+    stopped: Mutex<HashMap<String, Timestamp>>,
     settings_path: PathBuf,
     approvals: events::Approvals,
     /// Where answers to permission prompts are dropped for the waiting hook script.
@@ -151,6 +153,27 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
         let stats = github::fetch(&repos, all_accounts, checked, unmatched, &state.github_progress)?;
         *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
         Ok(stats)
+    })
+    .await
+}
+
+/// Ends the Claude Code process of a terminal session that is working or waiting. The process id comes
+/// from our own hook record of that session, never from the window, and must still be Claude Code.
+#[tauri::command]
+async fn stop_session(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |state| {
+        if !actions::is_uuid(&id) {
+            return Err("Invalid session id.".into());
+        }
+        let (pid, cli) = {
+            let live = state.live.lock().map_err(|e| e.to_string())?;
+            let cache = state.cache.lock().map_err(|e| e.to_string())?;
+            (live.get(&id).and_then(|l| l.agent_pid), cache.meta().get(id.as_str()).is_some_and(|m| m.entrypoint == "cli"))
+        };
+        let pid = pid.filter(|_| cli).ok_or("Jharoka only knows how to stop terminal sessions that started after Jharoka's hooks were connected.")?;
+        actions::stop_agent(pid)?;
+        state.stopped.lock().map_err(|e| e.to_string())?.insert(id, Timestamp::now());
+        Ok(())
     })
     .await
 }
@@ -471,14 +494,34 @@ fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
         .collect();
     let background = cache.background(now.timestamp());
     let muted = state.mutes.lock().map_err(|e| e.to_string())?;
+    let stopped = state.stopped.lock().map_err(|e| e.to_string())?;
     for v in &mut d.sessions {
         v.background = background.get(v.id.as_str()).copied().unwrap_or(0);
-        v.has_terminal = v.entrypoint == "cli" && live.get(&v.id).is_some_and(|l| l.terminal.is_some());
+        let session = live.get(&v.id).filter(|_| v.entrypoint == "cli");
+        v.has_terminal = session.is_some_and(|l| l.terminal.is_some());
+        let busy = matches!(v.state, "working" | "needs_you");
+        let agent_alive = session.and_then(|l| l.agent_pid).map(actions::is_agent_process);
+        let window_open = session.and_then(|l| l.terminal).map(|(w, p)| actions::terminal_open(w, p));
+        let stopped_at = stopped.get(&v.id).copied();
+        if busy && stopped_at.is_some_and(|at| v.last_active.parse::<Timestamp>().is_ok_and(|t| t <= at + jiff::SignedDuration::from_secs(5))) {
+            v.closed = Some("stopped");
+        } else if busy && (agent_alive == Some(false) || (agent_alive.is_none() && window_open == Some(false))) {
+            v.closed = Some("closed");
+        }
+        v.can_stop = busy && v.closed.is_none() && agent_alive == Some(true);
+        if v.closed.is_some() {
+            v.state = "idle";
+            v.message.clear();
+            v.state_since = None;
+            v.has_terminal = false;
+        }
         v.muted = [("session", &v.id), ("project", &v.project)]
             .into_iter()
             .find(|(kind, name)| mutes::active(&muted, &format!("{kind}:{name}"), now.timestamp()))
             .map(|(kind, _)| kind);
     }
+    d.needs_you = d.sessions.iter().filter(|s| s.state == "needs_you").count();
+    d.working = d.sessions.iter().filter(|s| s.state == "working").count();
     Ok(d)
 }
 
@@ -1306,6 +1349,7 @@ pub fn run() {
             github_connect,
             github_progress,
             open_github,
+            stop_session,
             github_accounts,
             test_push,
             test_sound,
@@ -1374,6 +1418,7 @@ pub fn run() {
                 settings: Mutex::new(settings::load(&data.join("settings.json"))),
                 github: Mutex::new(None),
                 github_progress: github::Progress::default(),
+                stopped: Mutex::new(HashMap::new()),
                 settings_path: data.join("settings.json"),
                 approvals: approvals.clone(),
                 decisions_dir: data.join("decisions"),
@@ -1510,7 +1555,7 @@ mod tests {
     #[test]
     fn tray_status_counts_everything_that_runs() {
         let now = Timestamp::now();
-        let l = |state| events::Live { state, since: now, project: "p".into(), message: String::new(), terminal: None };
+        let l = |state| events::Live { state, since: now, project: "p".into(), message: String::new(), terminal: None, agent_pid: None };
         let live = HashMap::from([("a".to_string(), l(State::NeedsYou)), ("gone".to_string(), l(State::Ended))]);
         let logs = HashMap::from([("cx".to_string(), stats::LogState { state: "working", provider: Provider::Codex, project: "p".into() })]);
         let (color, tip, badge) = tray_status(&live, &logs, &["s".into(), "gone".into()], 2);

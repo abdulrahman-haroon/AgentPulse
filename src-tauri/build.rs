@@ -18,6 +18,7 @@ fn main() {
         "github_connect",
         "github_progress",
         "open_github",
+        "stop_session",
         "github_accounts",
         "test_push",
         "test_sound",

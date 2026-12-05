@@ -133,6 +133,24 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefre
           );
         })
       )}
+
+      <details className="live-help">
+        <summary>What do “Terminal closed” and “Stop” mean?</summary>
+        <dl>
+          <dt>Terminal closed</dt>
+          <dd>
+            Claude Code only writes to its log while it works, so when you close a terminal window in the middle of a task, nothing says it ended. Jharoka now checks
+            whether that terminal window and the Claude Code program are still there. If they are gone, the session is shown as idle (“Terminal closed”) instead of
+            “Working”, and it stops counting as busy or as needing you.
+          </dd>
+          <dt>Stop</dt>
+          <dd>
+            The Stop button ends the Claude Code program of a terminal session that is working or waiting, and anything it started (a running command). Files it already
+            wrote stay as they are; the task it was doing is not finished. You can pick the conversation up again with “Resume in terminal”. It never touches VS Code
+            sessions, other agents, or anything but Claude Code itself, and it only appears for sessions started after Jharoka's hooks were connected.
+          </dd>
+        </dl>
+      </details>
     </>
   );
 }

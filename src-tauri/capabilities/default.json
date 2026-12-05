@@ -20,6 +20,7 @@
     "allow-github-connect",
     "allow-github-progress",
     "allow-open-github",
+    "allow-stop-session",
     "allow-github-accounts",
     "allow-test-push",
     "allow-test-sound",
