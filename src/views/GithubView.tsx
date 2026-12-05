@@ -95,6 +95,9 @@ export function GithubView() {
   const peak = Math.max(1, ...weeks.map((w) => w.ai + w.human + w.bot));
   const agents = byAgent(prs);
   const failed = (stats?.repos ?? []).filter((r) => r.error);
+  const [showAll, setShowAll] = useState(false);
+  const ranked = [...repos].sort((a, b) => prs.filter((p) => p.repo === b.repo).length - prs.filter((p) => p.repo === a.repo).length);
+  const listed = showAll ? ranked : ranked.slice(0, 8);
 
   if (enabled === null && !error) return <div className="loading"><span className="loading-bar" /></div>;
   if (enabled === false) return <>{error && <p className="callout callout-error" role="alert">{error}</p>}<Consent onEnable={enable} busy={loading} /></>;
@@ -185,7 +188,7 @@ export function GithubView() {
             <section className="card">
               <h2 className="card-title">Repositories</h2>
               <ul className="gh-repos">
-                {repos.map((r) => {
+                {listed.map((r) => {
                   const list = prs.filter((p) => p.repo === r.repo);
                   const share = list.length ? (list.filter(isAi).length / list.length) * 100 : 0;
                   return (
@@ -197,7 +200,13 @@ export function GithubView() {
                   );
                 })}
               </ul>
-              {failed.length > 0 && <p className="footnote">Couldn't read {failed.map((f) => f.repo).join(", ")}: {failed[0].error}</p>}
+              {ranked.length > 8 && <button type="button" className="link-btn" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${ranked.length} repositories`}</button>}
+              {failed.length > 0 && (
+                <details className="footnote">
+                  <summary>Couldn't read {failed.length} {failed.length === 1 ? "repository" : "repositories"}</summary>
+                  <ul>{failed.map((f) => <li key={f.repo}><strong>{f.repo}</strong>: {f.error}</li>)}</ul>
+                </details>
+              )}
             </section>
             <section className="card">
               <h2 className="card-title">Recent agent PRs</h2>

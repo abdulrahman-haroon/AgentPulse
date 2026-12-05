@@ -145,10 +145,12 @@ pub fn fetch(repos: &[(String, String)], checked: usize, unmatched: Vec<String>)
                 .map(|(repo, project)| {
                     let query = &query;
                     scope.spawn(move || {
-                        let prs = actions::run_gh(&["pr", "list", "-R", repo, "--state", "all", "--limit", "60", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body,commits"]);
+                        let prs = actions::run_gh(&["pr", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body"]);
+                        // Commit trailers are the strongest mark but GitHub caps how many nodes one query may touch, so only the newest PRs are asked for them.
+                        let with_commits = actions::run_gh(&["pr", "list", "-R", repo, "--state", "all", "--limit", "20", "--search", query, "--json", "number,state,author,createdAt,headRefName,labels,body,commits"]).map(|t| parse_prs(&t)).unwrap_or_default();
                         let issues = actions::run_gh(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"]);
                         let error = prs.as_ref().err().or(issues.as_ref().err()).cloned();
-                        RepoStats { repo: repo.clone(), project: project.clone(), prs: prs.map(|t| parse_prs(&t)).unwrap_or_default(), issues: issues.map(|t| parse_issues(&t)).unwrap_or_default(), error }
+                        RepoStats { repo: repo.clone(), project: project.clone(), prs: prs.map(|t| merge_marks(parse_prs(&t), &with_commits)).unwrap_or_default(), issues: issues.map(|t| parse_issues(&t)).unwrap_or_default(), error }
                     })
                 })
                 .collect();
@@ -156,6 +158,17 @@ pub fn fetch(repos: &[(String, String)], checked: usize, unmatched: Vec<String>)
         });
     }
     Ok(GithubStats { repos: out, since, fetched_at: now.to_string(), checked, unmatched })
+}
+
+/// Adds the agent found through commit trailers to PRs the lighter query could not identify.
+fn merge_marks(mut prs: Vec<Pr>, with_commits: &[Pr]) -> Vec<Pr> {
+    for pr in prs.iter_mut().filter(|p| p.agent.is_none()) {
+        if let Some(found) = with_commits.iter().find(|c| c.number == pr.number && c.agent.is_some()) {
+            pr.agent = found.agent.clone();
+            pr.signal = found.signal.clone();
+        }
+    }
+    prs
 }
 
 fn text(v: &Value, key: &str, max: usize) -> String {
@@ -315,6 +328,13 @@ mod tests {
         assert_eq!(detect_agent("me", "x", "", &none, "Co-Authored-By: Claude <noreply@anthropic.com>"), Some(("claude", "co-author")));
         assert_eq!(detect_agent("me", "x", "", &["Codex".to_string()], ""), Some(("codex", "label")));
         assert_eq!(detect_agent("me", "feature/login", "plain", &none, "fix typo"), None);
+    }
+
+    #[test]
+    fn commit_marks_fill_in_what_the_light_query_missed() {
+        let pr = |number, agent: Option<&str>| Pr { number, title: String::new(), url: String::new(), state: "open".into(), draft: false, author: String::new(), bot: false, head: String::new(), created: "2026-06-01T10:00:00Z".into(), merged: None, closed: None, additions: 0, deletions: 0, files: 0, agent: agent.map(Into::into), signal: agent.map(|_| "co-author".into()) };
+        let merged = merge_marks(vec![pr(1, None), pr(2, None), pr(3, Some("codex"))], &[pr(1, Some("claude")), pr(3, Some("claude"))]);
+        assert_eq!(merged.iter().map(|p| p.agent.as_deref()).collect::<Vec<_>>(), [Some("claude"), None, Some("codex")]);
     }
 
     #[test]
