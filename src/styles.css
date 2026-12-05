@@ -748,6 +748,10 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 .attention { display: flex; flex-direction: column; gap: 8px; }
 .attention-item { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--needs) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--needs) 35%, var(--border)); font-size: 13px; color: var(--ink-2); }
 .attention-item > svg { color: var(--needs); flex: none; }
+.attention-info { background: var(--card-2); border-color: var(--border); }
+.attention-info > svg { color: var(--muted); }
+.session-actions .w-btn { border: 1px solid var(--border-strong); background: var(--card); padding: 7px; border-radius: 9px; }
+.session-actions .w-chips { max-width: none; flex-wrap: nowrap; }
 .attention-text { flex: 1; min-width: 0; }
 .attention-text strong { color: var(--ink); }
 .live-sub { display: flex; align-items: center; gap: 8px; margin: 4px 0 -2px 2px; font-size: 12px; font-weight: 650; color: var(--muted); letter-spacing: 0.02em; }

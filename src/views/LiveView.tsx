@@ -44,8 +44,13 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { dat
     const t = setInterval(check, 30_000);
     return () => clearInterval(t);
   }, []);
-  const noteNeeded = data.sessions.some((s) => s.provider === "claude") && !data.limits.some((l) => l.provider === "claude");
-  const claudeNote = noteNeeded ? <ClaudeLimitNote data={data} statusLineOn={statusLineOn} onSettings={onSettings} /> : null;
+  const [limitHidden, setLimitHidden] = useState(() => localStorage.getItem("agentpulse.hideLimitNote") === "1");
+  const hideLimit = () => {
+    localStorage.setItem("agentpulse.hideLimitNote", "1");
+    setLimitHidden(true);
+  };
+  const noteNeeded = data.sessions.some((s) => s.provider === "claude") && !data.limits.some((l) => l.provider === "claude") && (!statusLineOn || !limitHidden);
+  const claudeNote = noteNeeded ? <ClaudeLimitNote data={data} statusLineOn={statusLineOn} onSettings={onSettings} onHide={hideLimit} /> : null;
   const providers = new Set(data.sessions.map((s) => s.provider)).size;
   const titleOf = (id: string) => data.sessions.find((s) => s.id === id)?.title ?? "another session";
   return (

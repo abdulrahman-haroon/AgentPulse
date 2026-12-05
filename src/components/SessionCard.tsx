@@ -161,7 +161,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
           {s.has_terminal && <button className="ghost" disabled={busy} onClick={() => run(() => focusSession(s.id))}>Show terminal</button>}
           {open && <button className="ghost" disabled={busy} onClick={() => run(() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)))}>{open}</button>}
           {canReply && !composing && <button className="primary" onClick={() => setComposing(true)}>Reply</button>}
-          <MuteControl s={s} run={run} />
+          <MuteControl compact s={s} run={run} />
         </span>
       </div>
 
