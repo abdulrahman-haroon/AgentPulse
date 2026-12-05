@@ -117,6 +117,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [idling, setIdling] = useState(false);
 
   const canReply = s.provider === "claude" && (s.state === "done" || s.state === "idle") && reply?.status !== "running";
   const open = openLabel(s);
@@ -172,14 +173,28 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
         <span className="session-actions">
           {s.has_terminal && <button className="ghost" disabled={busy} onClick={() => run(() => focusSession(s.id))}>Show terminal</button>}
           {open && <button className="ghost" disabled={busy} onClick={() => run(() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)))}>{open}</button>}
-          {!s.can_stop && !s.closed && s.provider === "claude" && (s.state === "working" || s.state === "needs_you") && (
-            <button className="ghost" disabled={busy} title="Jharoka can't see this session's program, so it can't stop it. If you know it is not running, show it as idle." onClick={() => run(() => markSessionIdle(s.id))}>Not running?</button>
+          {!s.can_stop && !s.closed && !idling && s.provider === "claude" && s.entrypoint === "cli" && (s.state === "working" || s.state === "needs_you") && (
+            <button className="ghost" disabled={busy} title="Jharoka can't see this session's program, so it can't stop it. Click if you know it is not running." onClick={() => setIdling(true)}>Not running?</button>
           )}
           {s.can_stop && !stopping && <button className="ghost danger-ghost" title="End this Claude Code session. Click to see what that does." onClick={() => setStopping(true)}>Stop</button>}
           {canReply && !composing && <button className="primary" onClick={() => setComposing(true)}>Reply</button>}
           <MuteControl compact s={s} run={run} />
         </span>
       </div>
+
+      {idling && (
+        <div className="stop-panel live-wide" role="alertdialog" aria-label="Show this session as idle">
+          <p><strong>Is “{s.title}” really not running?</strong></p>
+          <ul>
+            <li>This only changes what Jharoka shows: the session becomes idle. Nothing is closed or stopped.</li>
+            <li>If it is actually still working, it goes back to “Working” the next time it writes something.</li>
+          </ul>
+          <div className="composer-buttons">
+            <button type="button" className="primary" disabled={busy} onClick={async () => { if (await run(() => markSessionIdle(s.id))) setIdling(false); }}>Yes, show it as idle</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => setIdling(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {stopping && (
         <div className="stop-panel live-wide" role="alertdialog" aria-label="Stop this session">

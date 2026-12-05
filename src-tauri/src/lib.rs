@@ -164,6 +164,10 @@ fn mark_session_idle(state: TauriState<'_, AppState>, id: String) -> Result<(), 
     if !actions::is_uuid(&id) {
         return Err("Invalid session id.".into());
     }
+    let terminal_claude = state.cache.lock().map_err(|e| e.to_string())?.meta().get(id.as_str()).is_some_and(|m| m.entrypoint == "cli" && m.provider == logs::Provider::Claude);
+    if !terminal_claude {
+        return Err("Only Claude Code sessions in a terminal can be marked as not running.".into());
+    }
     state.stopped.lock().map_err(|e| e.to_string())?.insert(id, Timestamp::now());
     Ok(())
 }
