@@ -56,10 +56,23 @@ pub struct RepoStats {
     pub login: Option<String>,
     /// That GitHub user is not signed in to the GitHub CLI: connecting it would fix this repo.
     pub connect: bool,
+    /// When the repo's newest pull request (ever) was opened, looked up only if none fell in the window.
+    pub last_pr: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Profile {
+    pub alias: String,
+    /// The GitHub user that SSH profile signs in as, if SSH could tell.
+    pub login: Option<String>,
+    /// That user is signed in to the GitHub CLI.
+    pub connected: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct GithubStats {
+    pub signed_in: Vec<String>,
+    pub profiles: Vec<Profile>,
     pub repos: Vec<RepoStats>,
     pub since: String,
     pub fetched_at: String,
@@ -147,7 +160,7 @@ pub fn find_repo(dir: &Path) -> Option<Remote> {
 }
 
 const MAX_REPOS: usize = 20;
-const WINDOW_DAYS: i64 = 90;
+const WINDOW_DAYS: i64 = 180;
 const PARALLEL: usize = 6;
 
 /// Pull requests and issues of each repo opened in the last 90 days, fetched a few repos at a time.
@@ -174,33 +187,41 @@ pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: 
             out.extend(jobs.into_iter().filter_map(|j| j.join().ok()));
         });
     }
-    Ok(GithubStats { repos: out, since, fetched_at: now.to_string(), checked, unmatched })
+    let signed_in: Vec<String> = ctx.signed_in.iter().map(|a| a.0.clone()).collect();
+    let mut profiles: Vec<Profile> = ctx.logins.iter().map(|(alias, login)| Profile { alias: alias.clone(), connected: login.as_ref().is_some_and(|l| signed_in.iter().any(|s| s.eq_ignore_ascii_case(l))), login: login.clone() }).collect();
+    profiles.sort_by(|a, b| a.alias.cmp(&b.alias));
+    Ok(GithubStats { signed_in, profiles, repos: out, since, fetched_at: now.to_string(), checked, unmatched })
 }
 
 /// The GitHub CLI's signed-in accounts and which GitHub user each SSH profile belongs to.
 struct Accounts {
     all_accounts: bool,
+    signed_in: Vec<(String, bool)>,
     active: Option<String>,
-    /// Signed-in accounts other than the active one, with the token a query as that account would use.
+    /// Signed-in accounts other than the active one, with the token a query as that account would use
+    /// (only fetched when the user allows all accounts).
     others: Vec<(String, String)>,
-    logins: std::collections::HashMap<String, Option<String>>,
+    logins: std::collections::BTreeMap<String, Option<String>>,
 }
 
 impl Accounts {
     fn load(targets: &[Target], all_accounts: bool) -> Accounts {
-        if !all_accounts {
-            return Accounts { all_accounts, active: None, others: vec![], logins: Default::default() };
-        }
         let signed_in = actions::gh_accounts();
         let active = signed_in.iter().find(|a| a.1).map(|a| a.0.clone());
-        let others = signed_in.into_iter().filter(|(_, is_active)| !is_active).filter_map(|(a, _)| actions::gh_token(&a).ok().map(|t| (a, t))).collect();
+        let others = if all_accounts { signed_in.iter().filter(|(_, is_active)| !is_active).filter_map(|(a, _)| actions::gh_token(a).ok().map(|t| (a.clone(), t))).collect() } else { Vec::new() };
         let aliases: std::collections::BTreeSet<&str> = targets.iter().filter_map(|t| t.alias.as_deref()).collect();
         let logins = std::thread::scope(|scope| {
             let jobs: Vec<_> = aliases.iter().map(|a| (a.to_string(), scope.spawn(move || actions::ssh_login(a)))).collect();
             jobs.into_iter().map(|(a, j)| (a, j.join().ok().flatten())).collect()
         });
-        Accounts { all_accounts, active, others, logins }
+        Accounts { all_accounts, signed_in, active, others, logins }
     }
+}
+
+fn newest_pr(repo: &str, token: Option<&str>) -> Option<String> {
+    let text = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "1", "--json", "createdAt"], token).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    instant(&v[0], "createdAt")
 }
 
 fn not_visible(error: &str) -> bool {
@@ -217,7 +238,11 @@ fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
         Ok::<_, String>((merge_marks(parse_prs(&prs), &with_commits), issues))
     };
     let login = t.alias.as_ref().and_then(|a| ctx.logins.get(a)).cloned().flatten();
-    let stats = |prs, issues, error, account, connect| RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect };
+    let stats = |prs: Vec<Pr>, issues: Vec<Issue>, error: Option<String>, account: Option<String>, connect: bool| {
+        let token = account.as_ref().and_then(|a| ctx.others.iter().find(|(n, _)| n == a)).map(|(_, tok)| tok.as_str());
+        let last_pr = if prs.is_empty() && error.is_none() { newest_pr(repo, token) } else { None };
+        RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect, last_pr }
+    };
 
     let first = ask(None);
     let Err(e) = first else {

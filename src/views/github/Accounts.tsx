@@ -1,0 +1,62 @@
+import { CheckIcon, AlertIcon } from "../../components/Icons";
+import type { GithubStats } from "../../api";
+import { Repo } from "./shared";
+
+type Props = { stats: GithubStats; allAccounts: boolean; loading: boolean; connectedFor: string | null; onAllAccounts: (on: boolean) => void; onConnect: (login: string | null) => void };
+
+export function Accounts({ stats, allAccounts, loading, connectedFor, onAllAccounts, onConnect }: Props) {
+  const direct = stats.repos.filter((r) => !r.profile);
+  return (
+    <>
+      <section className="card">
+        <div className="card-head">
+          <h2 className="card-title">Use all my signed-in accounts</h2>
+          <label className="switch">
+            <input type="checkbox" role="switch" aria-label="Use all my signed-in GitHub accounts" disabled={loading} checked={allAccounts} onChange={(e) => onAllAccounts(e.target.checked)} />
+            <span aria-hidden="true" />
+          </label>
+        </div>
+        <p className="muted">
+          Your SSH profiles (the names in <code>git@personal:…</code>) are different GitHub accounts. When this is on, Jharoka asks SSH which GitHub user each profile is and reads that profile's repositories with that account's GitHub CLI sign-in. Read-only; no token is saved.
+        </p>
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Your SSH profiles</h2>
+        {stats.profiles.length === 0 ? (
+          <p className="muted">No SSH profiles found in your projects. Repositories cloned straight from github.com use the GitHub CLI's active account.</p>
+        ) : (
+          <ul className="gh-profiles">
+            {stats.profiles.map((p) => {
+              const list = stats.repos.filter((r) => r.profile === p.alias);
+              const bad = list.filter((r) => r.error).length;
+              return (
+                <li key={p.alias}>
+                  <span className="gh-profile gh-profile-big">{p.alias}</span>
+                  <span className="gh-profile-user">
+                    {p.login ? <>signs in as <strong>{p.login}</strong></> : <span className="muted">SSH couldn't tell which GitHub user this is (the key may need your ssh-agent)</span>}
+                  </span>
+                  <span className="gh-profile-state">
+                    {p.connected ? <span className="gh-ok"><CheckIcon /> Connected</span> : p.login ? <span className="gh-bad"><AlertIcon /> Not connected</span> : null}
+                  </span>
+                  <span className="muted gh-profile-count">{list.length} repo{list.length === 1 ? "" : "s"}{bad > 0 ? ` · ${bad} unreadable` : ""}</span>
+                  {!p.connected && p.login && <button type="button" className="primary" onClick={() => onConnect(p.login)}>Connect {p.login}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {connectedFor && <p className="callout">A terminal window opened. Pick “Login with a web browser”, approve while signed in to GitHub as <strong>{connectedFor}</strong>, then press Refresh.</p>}
+        {direct.length > 0 && <p className="footnote">{direct.length} repositor{direct.length === 1 ? "y is" : "ies are"} cloned straight from github.com and use the GitHub CLI's active account: <Repo name={direct[0].repo} />{direct.length > 1 ? ` and ${direct.length - 1} more` : ""}.</p>}
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">GitHub CLI accounts</h2>
+        {stats.signed_in.length === 0 ? <p className="muted">None signed in.</p> : (
+          <ul className="gh-cli">{stats.signed_in.map((a) => <li key={a}><CheckIcon /> {a}</li>)}</ul>
+        )}
+        <div className="composer-buttons"><button type="button" className="ghost" onClick={() => onConnect(null)}>Add another account…</button></div>
+      </section>
+    </>
+  );
+}
