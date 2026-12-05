@@ -136,6 +136,12 @@ fn drop_file_links(s: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
+/// The title for a session whose agent has not named it yet. Sessions Jharoka starts from a brief
+/// file all open with the same fixed line, which says nothing about the work.
+fn prompt_title(prompt: &str) -> String {
+    if prompt.contains(crate::starter::BRIEF_FILE) { "Jharoka: project setup".into() } else { title_from(prompt) }
+}
+
 /// A title from the first thing the user asked (for agents that don't write titles).
 pub fn title_from(prompt: &str) -> String {
     one_line(prompt, MAX_TITLE_CHARS)
@@ -260,6 +266,8 @@ impl FileData {
             }
             Some("last-prompt") => {
                 if let Some(p) = l.last_prompt {
+                    // Until Claude writes its own title, the first prompt names the session instead of "Untitled".
+                    self.titles.entry(session.clone()).or_insert_with(|| prompt_title(&p));
                     self.meta.entry(session).or_default().last_prompt = one_line(&p, MAX_PROMPT_CHARS);
                 }
             }

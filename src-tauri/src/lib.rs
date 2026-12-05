@@ -155,6 +155,12 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
     .await
 }
 
+/// Opens a github.com page in the browser.
+#[tauri::command]
+async fn open_github(app: AppHandle, url: String) -> Result<(), String> {
+    blocking(app, move |_| actions::open_github(&url)).await
+}
+
 /// How far the running GitHub fetch has got.
 #[tauri::command]
 fn github_progress(state: TauriState<'_, AppState>) -> github::ProgressView {
@@ -1299,6 +1305,7 @@ pub fn run() {
             github_stats,
             github_connect,
             github_progress,
+            open_github,
             github_accounts,
             test_push,
             test_sound,

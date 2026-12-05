@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SearchIcon } from "../../components/Icons";
+import { openGithub } from "../../api";
 import { duration } from "../../format";
 import { issueStats, within } from "../../githubStats";
 import { profileOf, Repo, type View } from "./shared";
@@ -31,11 +32,13 @@ export function Issues({ v }: { v: View }) {
           <ul className="gh-prs">
             {shown.slice(0, 150).map((i) => (
               <li key={`${i.repo}#${i.number}`}>
+                <button type="button" className="gh-pr-btn" onClick={() => openGithub(`https://github.com/${i.repo}/issues/${i.number}`).catch(() => {})} aria-label={`Open issue ${i.number} on GitHub`}>
                 <div className="gh-pr-main">
                   <span className="gh-pr-title"><span className="gh-num">#{i.number}</span> {i.title}</span>
                   <span className="gh-pr-meta"><Repo name={i.repo} profile={profileOf(v.repos, i.repo)} /><span>by {i.author}</span><span>{duration(Date.now() - Date.parse(i.created))} ago</span>{i.closed && <span>closed after {duration(Date.parse(i.closed) - Date.parse(i.created))}</span>}</span>
                 </div>
                 <span className={`badge gh-state-${i.state === "open" ? "open" : "closed"}`}>{i.state}</span>
+                </button>
               </li>
             ))}
           </ul>

@@ -296,3 +296,4 @@ export const githubConnect = () => invoke("github_connect");
 export type GithubProgress = { done: number; total: number; phase: string };
 export const githubProgress = () => invoke<GithubProgress>("github_progress");
 export const githubAccounts = () => invoke<string[]>("github_accounts");
+export const openGithub = (url: string) => invoke("open_github", { url });

@@ -1,4 +1,4 @@
-import { byAgent, cohort, isAi, issueStats, within } from "../../githubStats";
+import { byAgent, cohort, isAi, issueStats, within, type Classified } from "../../githubStats";
 import { duration } from "../../format";
 import { AgentTag, hours, pct, PrRow, profileOf, type View } from "./shared";
 import { WeeklyChart } from "./WeeklyChart";
@@ -20,7 +20,7 @@ function Compare({ label, ai, human, format, better }: { label: string; ai: numb
   );
 }
 
-export function Overview({ v }: { v: View }) {
+export function Overview({ v, onOpen }: { v: View; onOpen: (p: Classified) => void }) {
   const ai = v.prs.filter(isAi);
   const aiC = cohort(ai);
   const humanC = cohort(v.prs.filter((p) => p.origin === "human"));
@@ -66,7 +66,7 @@ export function Overview({ v }: { v: View }) {
         <h2 className="card-title">Recent pull requests made with agents</h2>
         {ai.length === 0 ? <p className="muted">None in this period.</p> : (
           <ul className="gh-prs">
-            {[...ai].sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).slice(0, 6).map((p) => <PrRow key={`${p.repo}#${p.number}`} p={p} profile={profileOf(v.repos, p.repo)} />)}
+            {[...ai].sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).slice(0, 6).map((p) => <PrRow key={`${p.repo}#${p.number}`} p={p} profile={profileOf(v.repos, p.repo)} onOpen={onOpen} />)}
           </ul>
         )}
       </section>

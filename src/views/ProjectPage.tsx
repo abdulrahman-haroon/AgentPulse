@@ -87,7 +87,7 @@ export function ProjectPage({ project, data, list, onBack }: { project: string; 
           {bp && !bp.folder_found && <div className="empty"><h3>Folder not found</h3><p className="muted">This project's folder is no longer on this computer.</p></div>}
           {bp && bp.folder_found && !bp.has_blueprint && (
             <>
-              <MapRepo project={project} mapping={mapping} onChanged={load} />
+              <MapRepo project={project} mapping={mapping} onChanged={load} sessions={sessions} />
               {bp.sketch && (
                 <section className="card">
                   <h3 className="card-title">Rough sketch</h3>
@@ -127,7 +127,7 @@ export function ProjectPage({ project, data, list, onBack }: { project: string; 
               </ul>
             </section>
           )}
-          {bp && bp.has_blueprint && mapping && <MapRepo project={project} mapping={mapping} onChanged={load} />}
+          {bp && bp.has_blueprint && mapping && <MapRepo project={project} mapping={mapping} onChanged={load} sessions={sessions} />}
         </>
       )}
     </div>

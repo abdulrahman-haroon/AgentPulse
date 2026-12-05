@@ -114,7 +114,6 @@ fn flags(cmd: &mut Command, flag: u32) -> &mut Command {
 fn flags(cmd: &mut Command, _flag: u32) -> &mut Command {
     cmd
 }
-const CREATE_NEW_CONSOLE: u32 = 0x10;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Env vars a parent Claude Code session sets for its own children (session id, messaging
@@ -294,6 +293,33 @@ fn allow_foreground() {
 #[cfg(not(windows))]
 fn allow_foreground() {}
 
+/// Starts `exe` in a new console window. Launched through `start`: a desktop app has no console input or
+/// output to hand down, so a console program started directly opens a blank window. Everything on the
+/// command line is fixed text or a path we looked up, and anything a shell would treat specially is refused.
+#[cfg(windows)]
+fn spawn_in_console(exe: &Path, args: &[&str], dir: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let risky = |s: &str| s.contains(['"', '%', '^', '&', '|', '<', '>', '!']);
+    let (exe_s, dir_s) = (exe.to_string_lossy(), dir.to_string_lossy());
+    if risky(&exe_s) || risky(&dir_s) || args.iter().any(|a| risky(a)) {
+        return Err("That folder or program has a character in its path that can't be passed to a terminal. Use Copy prompt instead.".into());
+    }
+    let quoted: String = args.iter().map(|a| format!(" \"{a}\"")).collect();
+    command(Path::new("cmd.exe"))
+        .raw_arg(format!(r#"/C start "Jharoka agent session" /D "{dir_s}" "{exe_s}"{quoted}"#))
+        .current_dir(dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn spawn_in_console(exe: &Path, args: &[&str], dir: &Path) -> Result<(), String> {
+    command(exe).args(args).current_dir(dir).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// VS Code sessions: focus/open the project folder in VS Code.
 /// Terminal sessions: resume in a new console window (only when not running elsewhere).
 pub fn open_session(id: &str, cwd: &str, entrypoint: &str, running: bool) -> Result<(), String> {
@@ -307,10 +333,7 @@ pub fn open_session(id: &str, cwd: &str, entrypoint: &str, running: bool) -> Res
     if running {
         return Err("This session is running in a terminal. Switch to that window to answer it.".into());
     }
-    let mut cmd = command(&claude_exe()?);
-    cmd.args(["--resume", id]).current_dir(dir);
-    flags(&mut cmd, CREATE_NEW_CONSOLE).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    spawn_in_console(&claude_exe()?, &["--resume", id], dir)
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -473,6 +496,27 @@ pub fn ssh_login(alias: &str) -> Option<String> {
     parse_ssh_greeting(&stderr).or_else(|| parse_ssh_greeting(&stdout))
 }
 
+/// A page on github.com (a pull request, an issue, a repository), and nothing else: the address is built
+/// from what GitHub returned, so it is checked again before it goes to the system browser.
+pub fn valid_github_url(url: &str) -> bool {
+    url.len() <= 300
+        && url.strip_prefix("https://github.com/").is_some_and(|rest| !rest.is_empty() && !rest.contains("..") && rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.' | '#')))
+}
+
+pub fn open_github(url: &str) -> Result<(), String> {
+    if !valid_github_url(url) {
+        return Err("Only github.com pages can be opened from here.".into());
+    }
+    #[cfg(windows)]
+    let program = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let program = "xdg-open";
+    command(Path::new(program)).arg(url).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Opens a terminal running `gh auth login` so the user can add another GitHub account (the CLI keeps several).
 /// Launched through `start`, which gives the new console window real input and output (a GUI app has none
 /// to hand down), and `cmd /K`, which keeps the window open so the result stays readable. The command line is
@@ -504,10 +548,7 @@ pub fn agent_available(agent: StartAgent) -> Result<PathBuf, String> {
 }
 
 pub fn start_agent(agent: StartAgent, exe: &Path, dir: &Path) -> Result<(), String> {
-    let mut cmd = command(exe);
-    cmd.args(agent.args()).current_dir(dir);
-    flags(&mut cmd, CREATE_NEW_CONSOLE).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    spawn_in_console(exe, &agent.args(), dir)
 }
 
 #[derive(Deserialize)]
@@ -768,5 +809,13 @@ mod tests {
         assert_eq!(parse_ssh_greeting("Hi dev-abdul-rahman! You've successfully authenticated, but GitHub does not provide shell access.").as_deref(), Some("dev-abdul-rahman"));
         assert_eq!(parse_ssh_greeting("git@uniti: Permission denied (publickey)."), None);
         assert!(valid_alias("personal") && valid_alias("work.alias-2") && !valid_alias("-oProxyCommand=x") && !valid_alias("a b") && !valid_alias(""));
+    }
+
+    #[test]
+    fn only_github_pages_open() {
+        assert!(valid_github_url("https://github.com/acme/widget/pull/7") && valid_github_url("https://github.com/acme/widget/pull/7/files"));
+        for bad in ["http://github.com/a/b", "https://github.com.evil.com/a", "https://github.com/", "https://github.com/a/../b", "https://github.com/a b", "file:///c/x", "https://github.com/a/b?x=1&y=2", "javascript:alert(1)"] {
+            assert!(!valid_github_url(bad), "{bad}");
+        }
     }
 }

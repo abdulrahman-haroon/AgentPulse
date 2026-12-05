@@ -19,6 +19,7 @@
     "allow-github-stats",
     "allow-github-connect",
     "allow-github-progress",
+    "allow-open-github",
     "allow-github-accounts",
     "allow-test-push",
     "allow-test-sound",

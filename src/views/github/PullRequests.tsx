@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { SearchIcon } from "../../components/Icons";
-import { isAi } from "../../githubStats";
+import { isAi, type Classified } from "../../githubStats";
 import { PrRow, profileOf, type View } from "./shared";
 
 const WHO = [["all", "All"], ["agents", "With agents"], ["human", "By you"], ["bot", "Bots"]] as const;
 const AGENTS = [["all", "Any agent"], ["claude", "Claude"], ["codex", "Codex"], ["copilot", "Copilot"]] as const;
 const STATES = [["all", "Any state"], ["open", "Open"], ["merged", "Merged"], ["closed", "Closed"]] as const;
 
-export function PullRequests({ v }: { v: View }) {
+export function PullRequests({ v, onOpen }: { v: View; onOpen: (p: Classified) => void }) {
   const [who, setWho] = useState<(typeof WHO)[number][0]>("all");
   const [state, setState] = useState<(typeof STATES)[number][0]>("all");
   const [agent, setAgent] = useState<(typeof AGENTS)[number][0]>("all");
@@ -36,7 +36,7 @@ export function PullRequests({ v }: { v: View }) {
         <span className="muted">{shown.length} pull request{shown.length === 1 ? "" : "s"}</span>
       </div>
       {shown.length === 0 ? <p className="muted">Nothing matches.</p> : (
-        <ul className="gh-prs">{shown.slice(0, 150).map((p) => <PrRow key={`${p.repo}#${p.number}`} p={p} profile={profileOf(v.repos, p.repo)} />)}</ul>
+        <ul className="gh-prs">{shown.slice(0, 150).map((p) => <PrRow key={`${p.repo}#${p.number}`} p={p} profile={profileOf(v.repos, p.repo)} onOpen={onOpen} />)}</ul>
       )}
       {shown.length > 150 && <p className="footnote">Showing the newest 150.</p>}
     </section>

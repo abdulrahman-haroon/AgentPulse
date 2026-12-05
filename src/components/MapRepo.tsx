@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { mapCancel, mapProject, mapPrompt, mapTarget, type StartAgent } from "../api";
+import { focusSession, mapCancel, mapProject, mapPrompt, mapTarget, type Session, type StartAgent } from "../api";
+import { StatusBadge } from "./StatusBadge";
 import { CheckIcon, SpinIcon } from "./Icons";
 
 const AGENTS: [StartAgent, string, string][] = [["claude", "Claude Code", "Anthropic"], ["codex", "Codex", "OpenAI"], ["copilot", "Copilot CLI", "GitHub"]];
@@ -11,7 +12,7 @@ function elapsed(since: number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-export function MapRepo({ project, mapping, onChanged }: { project: string; mapping: boolean; onChanged: () => void }) {
+export function MapRepo({ project, mapping, onChanged, sessions }: { project: string; mapping: boolean; onChanged: () => void; sessions: Session[] }) {
   const [agent, setAgent] = useState<StartAgent>("claude");
   const [target, setTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,6 +70,8 @@ export function MapRepo({ project, mapping, onChanged }: { project: string; mapp
     });
 
   if (mapping) {
+    const running = startedAt ? sessions.filter((s) => Date.parse(s.last_active) >= startedAt - 5000).sort((a, b) => Date.parse(b.last_active) - Date.parse(a.last_active))[0] : undefined;
+    const secs = startedAt ? Math.round((now - startedAt) / 1000) : 0;
     const checkedText = checkedAt ? `Checked ${now - checkedAt < 5000 ? "just now" : `${elapsed(checkedAt)} ago`}: no blueprint yet.` : null;
     return (
       <section className={`card map-card ${stale ? "map-stale" : "map-running"}`} aria-live="polite">
@@ -83,6 +86,25 @@ export function MapRepo({ project, mapping, onChanged }: { project: string; mapp
             </p>
           </div>
         </div>
+        {!stale && (
+          <div className={`map-live ${running?.state === "needs_you" ? "map-live-needs" : ""}`} role="status">
+            {running ? (
+              <>
+                <StatusBadge state={running.state} />
+                <span className="map-live-text">
+                  {running.state === "needs_you" && <><strong>Waiting for you in the terminal.</strong> {running.message || "It asked a question or needs permission."}</>}
+                  {running.state === "working" && <><strong>{running.title}</strong>{running.agents_running > 0 ? ` · ${running.agents_running} helper${running.agents_running === 1 ? "" : "s"} running` : " · reading and writing"}</>}
+                  {running.state !== "working" && running.state !== "needs_you" && <><strong>The agent stopped.</strong> No <code>blueprint/</code> folder yet: check the terminal, or press Check now.</>}
+                </span>
+                {running.has_terminal && <button type="button" className="ghost" onClick={() => focusSession(running.id).catch(() => {})}>Show terminal</button>}
+              </>
+            ) : secs < 45 ? (
+              <span className="map-live-text"><strong>Starting the agent…</strong> A terminal window opened. If it asks to trust this folder, answer yes there.</span>
+            ) : (
+              <span className="map-live-text"><strong>No session has started yet.</strong> Look at the terminal window: the agent may be waiting for you to trust the folder or approve a step. If there is no window, press “It stopped: reset” and try again.</span>
+            )}
+          </div>
+        )}
         {!stale && <div className="map-bar" aria-hidden="true"><span /></div>}
         {checkedText && <p className="map-checked">{checkedText}</p>}
         {message && <p className={message.ok ? "callout" : "callout callout-error"} role="alert">{message.text}</p>}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getSettings, githubAccounts, githubConnect, githubProgress, githubStats, saveSettings, type GithubProgress, type GithubStats } from "../api";
-import { classify, within } from "../githubStats";
+import { classify, within, type Classified } from "../githubStats";
 import { useSessionRows } from "../useSessionRows";
 import { SearchSelect } from "../components/SearchSelect";
 import { AlertIcon, CheckIcon, PrIcon, SpinIcon } from "../components/Icons";
@@ -8,6 +8,7 @@ import { since } from "../format";
 import { Accounts } from "./github/Accounts";
 import { Issues } from "./github/Issues";
 import { Overview } from "./github/Overview";
+import { PrDetail } from "./github/PrDetail";
 import { PullRequests } from "./github/PullRequests";
 import { Repositories } from "./github/Repositories";
 
@@ -61,6 +62,7 @@ export function GithubView() {
   const [repo, setRepo] = useState<string | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [selected, setSelected] = useState<{ pr: Classified; from: Tab } | null>(null);
   const [connectedFor, setConnectedFor] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [waitingSince, setWaitingSince] = useState<number | null>(null);
@@ -187,7 +189,7 @@ export function GithubView() {
 
       <div className="tabs" role="tablist" aria-label="GitHub sections">
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "tab-on" : ""}`} onClick={() => setTab(id)}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "tab-on" : ""}`} onClick={() => { setSelected(null); setTab(id); }}>
             {label}{id === "accounts" && (failed.length > 0 || !allAccounts) && <span className="settings-flag" title="Needs attention" />}
           </button>
         ))}
@@ -205,11 +207,12 @@ export function GithubView() {
       )}
       {stats && stats.repos.length > 0 && (
         <>
-          {tab === "overview" && <Overview v={view} />}
-          {tab === "prs" && <PullRequests v={view} />}
-          {tab === "issues" && <Issues v={view} />}
-          {tab === "repos" && <Repositories v={view} all={repos} onOpen={(r) => { setRepo(r); setTab("prs"); }} />}
-          {tab === "accounts" && <Accounts stats={stats} allAccounts={allAccounts} loading={loading} connectedFor={connectedFor} waiting={waitingSince !== null} onAllAccounts={(on) => save({ enabled: true, all_accounts: on })} onConnect={connect} />}
+          {selected && <PrDetail pr={selected.pr} profile={stats.repos.find((r) => r.repo === selected.pr.repo)?.profile} account={stats.repos.find((r) => r.repo === selected.pr.repo)?.account} onBack={() => setSelected(null)} backLabel={selected.from === "overview" ? "Overview" : "Pull requests"} />}
+          {!selected && tab === "overview" && <Overview v={view} onOpen={(pr) => setSelected({ pr, from: "overview" })} />}
+          {!selected && tab === "prs" && <PullRequests v={view} onOpen={(pr) => setSelected({ pr, from: "prs" })} />}
+          {!selected && tab === "issues" && <Issues v={view} />}
+          {!selected && tab === "repos" && <Repositories v={view} all={repos} onOpen={(r) => { setRepo(r); setTab("overview"); }} />}
+          {!selected && tab === "accounts" && <Accounts stats={stats} allAccounts={allAccounts} loading={loading} connectedFor={connectedFor} waiting={waitingSince !== null} onAllAccounts={(on) => save({ enabled: true, all_accounts: on })} onConnect={connect} />}
         </>
       )}
     </div>

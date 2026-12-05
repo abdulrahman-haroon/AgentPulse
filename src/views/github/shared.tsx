@@ -44,10 +44,11 @@ export function Repo({ name, profile }: { name: string; profile?: string | null 
 
 export const profileOf = (repos: RepoData[], repo: string) => repos.find((r) => r.repo === repo)?.profile;
 
-export function PrRow({ p, profile }: { p: Classified; profile?: string | null }) {
+export function PrRow({ p, profile, onOpen }: { p: Classified; profile?: string | null; onOpen: (p: Classified) => void }) {
   const ai = isAi(p);
   return (
     <li>
+      <button type="button" className="gh-pr-btn" onClick={() => onOpen(p)} aria-label={`Open pull request ${p.number}: ${p.title}`}>
       <div className="gh-pr-main">
         <span className="gh-pr-title"><span className="gh-num">#{p.number}</span> {p.title}</span>
         <span className="gh-pr-meta">
@@ -64,6 +65,7 @@ export function PrRow({ p, profile }: { p: Classified; profile?: string | null }
         <span className="gh-pr-meta"><Repo name={p.repo} profile={profile} /><span>{duration(Date.now() - Date.parse(p.created))} ago</span><span className="gh-add">+{p.additions}</span><span className="gh-del">−{p.deletions}</span></span>
       </div>
       <span className={`badge gh-state-${p.state}`}>{p.state}</span>
+      </button>
     </li>
   );
 }
