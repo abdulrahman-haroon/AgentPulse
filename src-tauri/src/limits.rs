@@ -62,6 +62,19 @@ pub fn claude(snapshot: &str, now: Timestamp) -> Vec<PlanLimit> {
     out
 }
 
+/// One limit per agent and window: when two sources report the same one, the later in the list wins
+/// (the status line is added after the logs, so its number is the newer).
+pub fn one_per_window(limits: Vec<PlanLimit>) -> Vec<PlanLimit> {
+    let mut out: Vec<PlanLimit> = Vec::new();
+    for l in limits {
+        match out.iter_mut().find(|o| o.provider == l.provider && o.window == l.window) {
+            Some(slot) => *slot = l,
+            None => out.push(l),
+        }
+    }
+    out
+}
+
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
 const WEEK: i64 = 7 * DAY;
@@ -306,4 +319,11 @@ mod tests {
         assert_eq!(l[1].resets_at.as_deref(), Some("2026-06-18T18:00:00Z"));
     }
 
+    #[test]
+    fn two_sources_for_one_window_leave_one_limit() {
+        let l = |provider, window: &str, used| PlanLimit { provider, window: window.into(), used_percent: used, ..Default::default() };
+        let got = one_per_window(vec![l(Provider::Claude, "5-hour", 10.0), l(Provider::Codex, "5-hour", 5.0), l(Provider::Claude, "5-hour", 44.0), l(Provider::Claude, "Weekly", 3.0)]);
+        let seen: Vec<_> = got.iter().map(|g| (g.provider, g.window.as_str(), g.used_percent)).collect();
+        assert_eq!(seen, [(Provider::Claude, "5-hour", 44.0), (Provider::Codex, "5-hour", 5.0), (Provider::Claude, "Weekly", 3.0)]);
+    }
 }

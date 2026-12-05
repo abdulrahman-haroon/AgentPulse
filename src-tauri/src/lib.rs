@@ -544,6 +544,7 @@ fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
     if let Ok(snap) = std::fs::read_to_string(&state.claude_limits_path) {
         d.limits.extend(limits::claude(&snap, now.timestamp()));
     }
+    d.limits = limits::one_per_window(std::mem::take(&mut d.limits));
     let cal = state.settings.lock().map(|s| s.limits.calibration()).unwrap_or_default();
     if !d.limits.iter().any(|l| l.provider == logs::Provider::Claude) {
         d.limits.extend(limits::claude_estimate(cache.requests(), &cal, now.timestamp()));
