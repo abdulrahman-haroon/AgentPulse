@@ -106,6 +106,39 @@ fn save_settings(state: TauriState<'_, AppState>, settings: settings::Settings) 
     Ok(settings)
 }
 
+/// Turns what Claude's own usage screen shows right now into dollar budgets, so the estimate for
+/// sessions that never reach the status line (the VS Code extension) matches it.
+#[tauri::command]
+fn calibrate_claude(state: TauriState<'_, AppState>, five_hour_percent: Option<f64>, weekly_percent: Option<f64>, weekly_resets: Option<String>) -> Result<settings::Settings, String> {
+    let valid = |p: &f64| p.is_finite() && (1.0..=100.0).contains(p);
+    if !five_hour_percent.iter().chain(weekly_percent.iter()).all(valid) {
+        return Err("Enter a percentage between 1 and 100.".into());
+    }
+    let reset = weekly_resets.as_deref().map(|t| t.parse::<jiff::Timestamp>().map_err(|_| "That reset time is not a valid date.".to_string())).transpose()?;
+    let now = jiff::Timestamp::now();
+    let (five, week) = {
+        let cache = state.cache.lock().map_err(|e| e.to_string())?;
+        limits::claude_used(cache.requests(), reset, now)
+    };
+    let mut s = state.settings.lock().map_err(|e| e.to_string())?;
+    if let Some(p) = five_hour_percent {
+        if five <= 0.0 {
+            return Err("No Claude spend in the current 5-hour window, so there is nothing to calibrate against yet. Send a message first.".into());
+        }
+        s.limits.claude_five_hour_usd = (five / (p / 100.0)).round();
+    }
+    if let Some(p) = weekly_percent {
+        if week <= 0.0 || reset.is_none() {
+            return Err("Enter when your weekly limit resets, and make sure Claude was used this week.".into());
+        }
+        s.limits.claude_weekly_usd = (week / (p / 100.0)).round();
+        s.limits.claude_week_reset = reset.map(|t| t.to_string());
+    }
+    settings::validate(&s)?;
+    settings::save(&state.settings_path, &s)?;
+    Ok(s.clone())
+}
+
 /// Sends an example "finished" push with the given (unsaved) settings, so the user sees on their
 /// phone exactly what real alerts will look like (generic or detailed). Example data, not theirs.
 #[tauri::command]
@@ -340,9 +373,11 @@ fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
     if let Ok(snap) = std::fs::read_to_string(&state.claude_limits_path) {
         d.limits.extend(limits::claude(&snap, now.timestamp()));
     }
+    let cal = state.settings.lock().map(|s| s.limits.calibration()).unwrap_or_default();
     if !d.limits.iter().any(|l| l.provider == logs::Provider::Claude) {
-        d.limits.extend(limits::claude_estimate(cache.requests(), now.timestamp()));
+        d.limits.extend(limits::claude_estimate(cache.requests(), &cal, now.timestamp()));
     }
+    d.claude_calibrated = cal.five_hour_usd > 0.0 || cal.weekly_usd > 0.0;
     d.claude_status = std::fs::read_to_string(state.claude_limits_path.with_file_name("claude-statusline-seen.json"))
         .ok()
         .and_then(|t| limits::status_note(&t));
@@ -1193,6 +1228,7 @@ pub fn run() {
             install_update,
             get_settings,
             save_settings,
+            calibrate_claude,
             test_push,
             test_sound,
             set_sound,

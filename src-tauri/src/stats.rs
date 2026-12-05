@@ -194,6 +194,7 @@ pub struct Dashboard {
     /// Plan usage the agents report about themselves (Codex), newest first.
     pub limits: Vec<PlanLimit>,
     pub claude_status: Option<crate::limits::StatusNote>,
+    pub claude_calibrated: bool,
     /// Today's cost per agent (Claude Code, Codex, Copilot).
     pub providers_today: Vec<NameValue>,
     /// Filled in by lib.rs.
@@ -409,6 +410,7 @@ pub fn build<'a>(
         agents_running: 0,
         limits: vec![],
         claude_status: None,
+        claude_calibrated: false,
         providers_today: vec![],
         sources: vec![],
         sound_enabled: true,

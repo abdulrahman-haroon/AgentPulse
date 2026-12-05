@@ -37,7 +37,7 @@ export default function Dashboard() {
   const [query, setQuery] = useState("");
   const [setupTab, setSetupTab] = useState<"general" | "agents">("general");
   const [openProject, setOpenProject] = useState<string | null>(null);
-  const { data, error } = useDashboard(fast ? 1500 : 4000);
+  const { data, error, reload } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
   useEffect(() => setFast(!!data && (data.approvals.length > 0 || data.replies.some((r) => r.status === "running"))), [data]);
   const [hooks, setHooks] = useState<HookStatus | null>(null);
@@ -163,7 +163,7 @@ export default function Dashboard() {
             <p className="muted">Reading your agent history… the first load can take a few seconds.</p>
           </div>
         ) : page === "live" ? (
-          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} />
+          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} onRefresh={reload} />
         ) : page === "insights" ? (
           <InsightsView data={data} />
         ) : (

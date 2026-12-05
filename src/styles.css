@@ -287,10 +287,16 @@ mark { background: color-mix(in srgb, var(--needs) 35%, transparent); color: inh
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ---------- Plan limits & bars ---------- */
-.limit-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.limit-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .limit-tile { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--card-2); border: 1px solid var(--border); }
 .limit-tile.limit-mid { border-color: color-mix(in srgb, var(--needs) 45%, var(--border)); }
 .limit-tile.limit-high { border-color: color-mix(in srgb, var(--up) 55%, var(--border)); background: color-mix(in srgb, var(--up) 7%, var(--card-2)); }
+.limits-foot { margin-top: 12px; }
+.calibrate { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--card-2); border: 1px solid var(--border); }
+.calibrate p { max-width: 70ch; font-size: 13px; }
+.calibrate-fields { display: flex; gap: 14px; flex-wrap: wrap; }
+.calibrate-fields label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.calibrate-fields .text { width: 190px; }
 .ring { width: 68px; height: 68px; flex: none; }
 .ring-bg { fill: none; stroke: var(--card-3); stroke-width: 7; }
 .ring-fg { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dasharray 0.5s ease; }

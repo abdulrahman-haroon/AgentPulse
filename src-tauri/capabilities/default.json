@@ -15,6 +15,7 @@
     "allow-install-update",
     "allow-get-settings",
     "allow-save-settings",
+    "allow-calibrate-claude",
     "allow-test-push",
     "allow-test-sound",
     "allow-decide-permission",

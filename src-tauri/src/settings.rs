@@ -83,9 +83,23 @@ pub struct LimitSettings {
     pub copilot_plan: String,
     /// Monthly AI credits when the plan is "custom" (e.g. a Business seat's budget).
     pub copilot_custom_credits: u64,
+    /// Dollar budgets that make 100 % of Claude's 5-hour and weekly limits, worked out when the user
+    /// calibrates against Claude's own usage screen. 0 = not calibrated.
+    pub claude_five_hour_usd: f64,
+    pub claude_weekly_usd: f64,
+    /// Any one moment Claude's weekly limit reset; the weeks repeat from it.
+    pub claude_week_reset: Option<String>,
 }
 
 impl LimitSettings {
+    pub fn calibration(&self) -> crate::limits::Calibration {
+        crate::limits::Calibration {
+            five_hour_usd: self.claude_five_hour_usd,
+            weekly_usd: self.claude_weekly_usd,
+            week_reset: self.claude_week_reset.as_deref().and_then(|t| t.parse().ok()),
+        }
+    }
+
     /// Included monthly AI credits (base + flex) per GitHub's individual plans table,
     /// docs.github.com "Usage-based billing for individuals", checked 2026-11-27.
     pub fn copilot_allowance(&self) -> Option<u64> {
@@ -205,6 +219,13 @@ pub fn validate(s: &Settings) -> Result<(), String> {
     if s.limits.copilot_plan == "custom" && !(1..=10_000_000).contains(&s.limits.copilot_custom_credits) {
         return Err("Enter your monthly AI credits (a whole number above 0).".into());
     }
+    let budget_ok = |v: f64| v.is_finite() && (0.0..=1_000_000.0).contains(&v);
+    if !budget_ok(s.limits.claude_five_hour_usd) || !budget_ok(s.limits.claude_weekly_usd) {
+        return Err("Claude budgets must be between $0 and $1,000,000.".into());
+    }
+    if s.limits.claude_week_reset.as_deref().is_some_and(|t| t.parse::<jiff::Timestamp>().is_err()) {
+        return Err("Claude's weekly reset time is not a valid date.".into());
+    }
     Ok(())
 }
 
@@ -272,7 +293,7 @@ mod tests {
 
     #[test]
     fn copilot_plan_allowance_and_validation() {
-        let plan = |p: &str, c| Settings { limits: LimitSettings { copilot_plan: p.into(), copilot_custom_credits: c }, ..Default::default() };
+        let plan = |p: &str, c| Settings { limits: LimitSettings { copilot_plan: p.into(), copilot_custom_credits: c, ..Default::default() }, ..Default::default() };
         assert_eq!(Settings::default().limits.copilot_allowance(), None);
         assert_eq!(plan("pro_plus", 0).limits.copilot_allowance(), Some(7_000));
         assert_eq!(plan("custom", 3_000).limits.copilot_allowance(), Some(3_000));

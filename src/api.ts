@@ -86,6 +86,7 @@ export type Dashboard = {
   approvals: Approval[];
   agents_running: number;
   limits: PlanLimit[];
+  claude_calibrated: boolean;
   claude_status: { seen_at: string | null; has_rate_limits: boolean; fields: string[] } | null;
   providers_today: NameValue[];
   sources: Source[];
@@ -228,7 +229,7 @@ export type PushSettings = {
 export type ApprovalSettings = { enabled: boolean; wait_seconds: number };
 export type SoundSettings = { enabled: boolean; on_done: boolean; on_needs_you: boolean };
 export type CopilotPlan = "" | "pro" | "pro_plus" | "max" | "custom";
-export type LimitSettings = { copilot_plan: CopilotPlan; copilot_custom_credits: number };
+export type LimitSettings = { copilot_plan: CopilotPlan; copilot_custom_credits: number; claude_five_hour_usd: number; claude_week_reset: string | null; claude_weekly_usd: number };
 export type HistorySettings = { keep: boolean };
 export type AlertSettings = {
   stuck_minutes: number;
@@ -284,3 +285,6 @@ export const mapTarget = (project: string) => invoke<string>("map_target", { pro
 export const mapCancel = (project: string) => invoke<boolean>("map_cancel", { project });
 export const mapPrompt = () => invoke<string>("map_prompt");
 export const mapProject = (project: string, agent: StartAgent) => invoke<string>("map_project", { project, agent });
+
+export const calibrateClaude = (fiveHourPercent: number | null, weeklyPercent: number | null, weeklyResets: string | null) =>
+  invoke<Settings>("calibrate_claude", { fiveHourPercent, weeklyPercent, weeklyResets });

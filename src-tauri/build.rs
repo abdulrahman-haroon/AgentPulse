@@ -13,6 +13,7 @@ fn main() {
         "install_update",
         "get_settings",
         "save_settings",
+        "calibrate_claude",
         "test_push",
         "test_sound",
         "set_sound",

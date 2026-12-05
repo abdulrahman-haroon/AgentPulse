@@ -64,37 +64,83 @@ pub fn claude(snapshot: &str, now: Timestamp) -> Vec<PlanLimit> {
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
+const WEEK: i64 = 7 * DAY;
 const MIN_BLOCKS: usize = 3;
 const MIN_HISTORY_DAYS: i64 = 14;
 
-/// Claude usage measured against the user's own busiest period, for sessions that never reach the
-/// status line (the VS Code extension). Anthropic publishes no token budget, so 100 % means "as much
-/// as you have ever used in one 5-hour block / one week on this computer": always an estimate, and
-/// left out until there is enough history to compare against.
-pub fn claude_estimate<'a>(requests: impl Iterator<Item = &'a Request>, now: Timestamp) -> Vec<PlanLimit> {
-    let now = now.as_second();
+/// What the user read off Claude's own usage screen, turned into dollar budgets by
+/// `calibrate`. Zero means "not calibrated".
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Calibration {
+    pub five_hour_usd: f64,
+    pub weekly_usd: f64,
+    pub week_reset: Option<Timestamp>,
+}
+
+fn claude_spend<'a>(requests: impl Iterator<Item = &'a Request>) -> Vec<(i64, f64)> {
     let mut spend: Vec<(i64, f64)> = requests.filter(|r| r.provider == Provider::Claude).filter_map(|r| Some((r.ts.as_second(), r.cost?))).collect();
     spend.sort_by_key(|(t, _)| *t);
-    let Some(&(first, _)) = spend.first() else { return vec![] };
-    let mut out = Vec::new();
+    spend
+}
 
+/// Claude's 5-hour windows as ccusage draws them: a block starts at the hour of its first request.
+fn blocks(spend: &[(i64, f64)]) -> Vec<(i64, f64)> {
     let mut blocks: Vec<(i64, f64)> = Vec::new();
     let mut last = i64::MIN;
-    for &(t, cost) in &spend {
+    for &(t, cost) in spend {
         match blocks.last_mut() {
             Some((start, total)) if t < *start + 5 * HOUR && t - last < 5 * HOUR => *total += cost,
             _ => blocks.push((t - t.rem_euclid(HOUR), cost)),
         }
         last = t;
     }
-    let busiest = blocks.iter().map(|b| b.1).fold(0.0, f64::max);
+    blocks
+}
+
+fn week_window(now: i64, reset: Option<Timestamp>) -> (i64, i64) {
+    match reset {
+        Some(r) => {
+            let r = r.as_second();
+            let end = r + ((now - r).div_euclid(WEEK) + 1) * WEEK;
+            (end - WEEK, end)
+        }
+        None => (now - WEEK, (now.div_euclid(DAY) + 1) * DAY),
+    }
+}
+
+/// Dollars spent in the current 5-hour block and the current week.
+pub fn claude_used<'a>(requests: impl Iterator<Item = &'a Request>, week_reset: Option<Timestamp>, now: Timestamp) -> (f64, f64) {
+    let now = now.as_second();
+    let spend = claude_spend(requests);
+    let five = blocks(&spend).last().filter(|b| b.0 + 5 * HOUR > now).map_or(0.0, |b| b.1);
+    let (start, _) = week_window(now, week_reset);
+    (five, spend.iter().filter(|(t, _)| *t >= start && *t <= now).map(|(_, c)| c).sum())
+}
+
+/// Claude usage for sessions that never reach the status line (the VS Code extension). Anthropic
+/// publishes no token budget, so a percentage needs a yardstick: the dollar budgets the user
+/// calibrated against Claude's own usage screen, or, before that, their busiest 5-hour block and
+/// week on this computer. Always an estimate.
+pub fn claude_estimate<'a>(requests: impl Iterator<Item = &'a Request>, cal: &Calibration, now: Timestamp) -> Vec<PlanLimit> {
+    let now = now.as_second();
+    let spend = claude_spend(requests);
+    let Some(&(first, _)) = spend.first() else { return vec![] };
+    let mut out = Vec::new();
+
+    let blocks = blocks(&spend);
     if let Some(&(start, used)) = blocks.last().filter(|b| b.0 + 5 * HOUR > now) {
-        if blocks.len() >= MIN_BLOCKS && busiest > 0.0 {
-            out.push(estimate_limit("5-hour", used, busiest, start + 5 * HOUR));
+        let busiest = blocks.iter().map(|b| b.1).fold(0.0, f64::max);
+        let budget = if cal.five_hour_usd > 0.0 { Some((cal.five_hour_usd, true)) } else if blocks.len() >= MIN_BLOCKS && busiest > 0.0 { Some((busiest, false)) } else { None };
+        if let Some((budget, calibrated)) = budget {
+            out.push(estimate_limit("5-hour", used, budget, calibrated, start + 5 * HOUR));
         }
     }
 
-    if now - first >= MIN_HISTORY_DAYS * DAY {
+    let (start, end) = week_window(now, cal.week_reset.filter(|_| cal.weekly_usd > 0.0));
+    if cal.weekly_usd > 0.0 {
+        let used = spend.iter().filter(|(t, _)| *t >= start && *t <= now).map(|(_, c)| c).sum();
+        out.push(estimate_limit("Weekly", used, cal.weekly_usd, true, end));
+    } else if now - first >= MIN_HISTORY_DAYS * DAY {
         let day = |t: i64| t.div_euclid(DAY);
         let mut per_day = std::collections::BTreeMap::<i64, f64>::new();
         for &(t, cost) in &spend {
@@ -102,21 +148,20 @@ pub fn claude_estimate<'a>(requests: impl Iterator<Item = &'a Request>, now: Tim
         }
         let week = |end: i64| per_day.range(end - 6..=end).map(|(_, c)| c).sum::<f64>();
         let busiest = per_day.keys().map(|&d| week(d)).fold(0.0, f64::max);
-        let used = week(day(now));
         if busiest > 0.0 {
-            out.push(estimate_limit("Weekly", used, busiest, (day(now) + 1) * DAY));
+            out.push(estimate_limit("Weekly", week(day(now)), busiest, false, end));
         }
     }
     out
 }
 
-fn estimate_limit(window: &str, used: f64, busiest: f64, resets: i64) -> PlanLimit {
+fn estimate_limit(window: &str, used: f64, budget: f64, calibrated: bool, resets: i64) -> PlanLimit {
     PlanLimit {
         provider: Provider::Claude,
         window: window.into(),
-        used_percent: (used / busiest * 100.0).clamp(0.0, 100.0),
+        used_percent: (used / budget * 100.0).clamp(0.0, 100.0),
         resets_at: Timestamp::from_second(resets).ok().map(|t| t.to_string()),
-        detail: Some(format!("${} of your busiest ${}", thousands(used), thousands(busiest))),
+        detail: Some(if calibrated { format!("${} of a ~${} budget", thousands(used), thousands(budget)) } else { format!("${} of your busiest ${}", thousands(used), thousands(budget)) }),
         as_of: None,
         estimate: true,
     }
@@ -229,22 +274,36 @@ mod tests {
         assert!(copilot(reqs.iter(), 0, ts("2026-06-15T12:00:00Z")).is_none());
     }
 
+    fn req(at: &str, cost: f64) -> Request {
+        Request { provider: Provider::Claude, key: None, ts: ts(at), session: "s".into(), project: "p".into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: 0.0 }
+    }
+
     #[test]
     fn claude_estimate_compares_with_your_busiest_block() {
-        let req = |at: &str, cost| Request { provider: Provider::Claude, key: None, ts: ts(at), session: "s".into(), project: "p".into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: 0.0 };
-        let reqs = [
-            req("2026-05-01T08:10:00Z", 40.0),
-            req("2026-05-20T09:00:00Z", 10.0),
-            req("2026-06-14T09:30:00Z", 5.0),
-            req("2026-06-14T10:40:00Z", 5.0),
-        ];
-        let l = claude_estimate(reqs.iter(), ts("2026-06-14T11:00:00Z"));
+        let reqs = [req("2026-05-01T08:10:00Z", 40.0), req("2026-05-20T09:00:00Z", 10.0), req("2026-06-14T09:30:00Z", 5.0), req("2026-06-14T10:40:00Z", 5.0)];
+        let none = Calibration::default();
+        let l = claude_estimate(reqs.iter(), &none, ts("2026-06-14T11:00:00Z"));
         let five = l.iter().find(|l| l.window == "5-hour").unwrap();
         assert_eq!((five.used_percent, five.estimate), (25.0, true));
         assert_eq!(five.resets_at.as_deref(), Some("2026-06-14T14:00:00Z"));
         assert!(l.iter().any(|l| l.window == "Weekly" && l.used_percent == 25.0));
-        assert!(claude_estimate(reqs.iter(), ts("2026-06-15T00:00:00Z")).iter().all(|l| l.window != "5-hour"));
-        assert!(claude_estimate(reqs[..2].iter(), ts("2026-05-20T10:00:00Z")).iter().all(|l| l.window != "5-hour"));
-        assert!(claude_estimate(reqs[..2].iter(), ts("2026-05-10T10:00:00Z")).is_empty());
+        assert!(claude_estimate(reqs.iter(), &none, ts("2026-06-15T00:00:00Z")).iter().all(|l| l.window != "5-hour"));
+        assert!(claude_estimate(reqs[..2].iter(), &none, ts("2026-05-20T10:00:00Z")).iter().all(|l| l.window != "5-hour"));
+        assert!(claude_estimate(reqs[..2].iter(), &none, ts("2026-05-10T10:00:00Z")).is_empty());
     }
+
+    #[test]
+    fn calibrated_budgets_and_the_week_that_resets_on_the_users_day() {
+        let reqs = [req("2026-06-08T10:00:00Z", 50.0), req("2026-06-12T10:00:00Z", 20.0), req("2026-06-14T09:30:00Z", 11.0)];
+        let now = ts("2026-06-14T11:00:00Z");
+        let (five, week) = claude_used(reqs.iter(), Some(ts("2026-06-11T18:00:00Z")), now);
+        assert_eq!((five, week), (11.0, 31.0));
+        let cal = Calibration { five_hour_usd: 25.0, weekly_usd: 620.0, week_reset: Some(ts("2026-06-11T18:00:00Z")) };
+        let l = claude_estimate(reqs.iter(), &cal, now);
+        assert_eq!(l[0].used_percent, 44.0);
+        assert_eq!(l[0].detail.as_deref(), Some("$11 of a ~$25 budget"));
+        assert_eq!(l[1].used_percent, 5.0);
+        assert_eq!(l[1].resets_at.as_deref(), Some("2026-06-18T18:00:00Z"));
+    }
+
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calibrate-claude"
+description = "Enables the calibrate_claude command without any pre-configured scope."
+commands.allow = ["calibrate_claude"]
+
+[[permission]]
+identifier = "deny-calibrate-claude"
+description = "Denies the calibrate_claude command without any pre-configured scope."
+commands.deny = ["calibrate_claude"]

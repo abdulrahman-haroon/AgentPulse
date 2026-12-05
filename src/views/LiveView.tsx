@@ -5,6 +5,7 @@ import { money } from "../format";
 import { SessionCard } from "../components/SessionCard";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { LimitBars } from "../components/Charts";
+import { CalibrateClaude } from "../components/CalibrateClaude";
 import { ProviderTag, providerName } from "../components/Agents";
 import { AgentsIcon, AlertIcon, PulseIcon, SpinIcon, SparkIcon } from "../components/Icons";
 
@@ -22,7 +23,7 @@ function Kpi({ label, value, note, tone, icon }: { label: string; value: React.R
   );
 }
 
-export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { data: Dashboard; hooksMissing: boolean; statusLineOn: boolean; onSettings: () => void }) {
+export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefresh }: { data: Dashboard; hooksMissing: boolean; statusLineOn: boolean; onSettings: () => void; onRefresh: () => void }) {
   const now = Date.now();
   const delta = data.today_cost - data.yesterday_cost_by_now;
   const replies = new Map(data.replies.map((r) => [r.session_id, r]));
@@ -97,6 +98,9 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { dat
             <span className="muted small-inline">real figures from the agents; estimates are marked</span>
           </div>
           <LimitBars limits={data.limits} now={now} />
+          {data.limits.some((l) => l.provider === "claude" && l.estimate) && (
+            <div className="limits-foot"><CalibrateClaude calibrated={data.claude_calibrated} onDone={onRefresh} /></div>
+          )}
         </section>
       )}
 
