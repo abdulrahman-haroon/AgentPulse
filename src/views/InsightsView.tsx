@@ -1,6 +1,10 @@
 import type { Dashboard } from "../api";
 import { change, money, tokens } from "../format";
 import { DailyBars, RankedBars } from "../components/Charts";
+import { findings, modelStats, projection, rates, topSessions, weekOverWeek } from "../analytics";
+import { useSessionRows, withinDays } from "../useSessionRows";
+import { ProviderTag } from "../components/Agents";
+import { AlertIcon, CheckIcon } from "../components/Icons";
 
 function Stat({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
   return (
@@ -13,6 +17,17 @@ function Stat({ label, value, note }: { label: string; value: React.ReactNode; n
 }
 
 export function InsightsView({ data }: { data: Dashboard }) {
+  const { rows } = useSessionRows();
+  const month = withinDays(rows ?? [], 30);
+  const today = new Date().toLocaleDateString("en-CA");
+  const proj = projection(data.daily, today);
+  const week = weekOverWeek(data.daily);
+  const rate = rates(month);
+  const found = findings(month);
+  const models = modelStats(month);
+  const modelTotal = models.reduce((s, m) => s + m.cost, 0) || 1;
+  const top = topSessions(month, 5);
+
   const pct = change(data.today_cost, data.yesterday_cost_by_now);
   const perSession = data.today_sessions ? data.today_cost / data.today_sessions : 0;
   const perRequest = data.today_requests ? data.today_cost / data.today_requests : 0;
@@ -55,6 +70,81 @@ export function InsightsView({ data }: { data: Dashboard }) {
             <div><dt>Per request</dt><dd>{money(perRequest)}</dd></div>
             <div><dt>Per session</dt><dd>{money(perSession)}</dd></div>
           </dl>
+        </section>
+      </div>
+
+      <div className="ins-row">
+        <section className="card">
+          <h2 className="card-title">This month</h2>
+          <div className="proj">
+            <span className="stat-value stat-big">{money(proj.spent)}</span>
+            <span className="muted">so far, on pace for <strong>{money(proj.projected)}</strong></span>
+          </div>
+          <div className="track" role="meter" aria-valuemin={0} aria-valuemax={proj.length} aria-valuenow={proj.dayOfMonth} aria-label="Days of the month elapsed">
+            <div className="track-fill" style={{ width: `${(proj.dayOfMonth / proj.length) * 100}%` }} />
+          </div>
+          <span className="stat-note">day {proj.dayOfMonth} of {proj.length}</span>
+        </section>
+        <section className="card">
+          <h2 className="card-title">Last 7 days</h2>
+          <div className="proj">
+            <span className="stat-value stat-big">{money(week.this7)}</span>
+            {week.change !== null && <span className={`delta ${week.change > 0 ? "delta-up" : "delta-down"}`}>{week.change > 0 ? "▲" : "▼"} {Math.abs(week.change).toFixed(0)}% vs the 7 days before</span>}
+          </div>
+          <dl className="ins-list">
+            <div><dt>Per session</dt><dd>{money(rate.perSession)}</dd></div>
+            <div><dt>Per active hour</dt><dd>{money(rate.perHour)}</dd></div>
+            <div><dt>Per request</dt><dd>{money(rate.perRequest)}</dd></div>
+          </dl>
+          <span className="stat-note">30-day averages, priced sessions only</span>
+        </section>
+      </div>
+
+      <section className="card">
+        <h2 className="card-title">Worth a look</h2>
+        {found.length === 0 ? (
+          <p className="ok-line"><CheckIcon /> Nothing stands out in the last 30 days: no short jobs on pricey models, no runaway sessions.</p>
+        ) : (
+          <ul className="findings">
+            {found.map((f) => (
+              <li key={f.id}>
+                <AlertIcon size={16} />
+                <span className="finding-text"><strong>{f.title}</strong><span className="muted">{f.detail}</span></span>
+                <span className="finding-save">~{money(f.saving)}<small>possible</small></span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="two-col">
+        <section className="card">
+          <h2 className="card-title">Models · 30 days</h2>
+          {models.length === 0 ? <p className="muted">No priced usage yet.</p> : (
+            <ul className="model-list">
+              {models.map((m) => (
+                <li key={m.model}>
+                  <span className="model-name">{m.model.replace(/^claude-/, "")}</span>
+                  <span className="recap-bar" aria-hidden="true"><span style={{ width: `${Math.max(3, (m.cost / modelTotal) * 100)}%` }} /></span>
+                  <span className="model-num">{money(m.cost)}<small>${m.perMTok.toFixed(2)}/M tok</small></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="card">
+          <h2 className="card-title">Most expensive sessions · 30 days</h2>
+          {top.length === 0 ? <p className="muted">No priced sessions yet.</p> : (
+            <ul className="recap-list">
+              {top.map((r, i) => (
+                <li key={i}>
+                  <ProviderTag provider={r.provider} />
+                  <span className="recap-title" title={r.title}>{r.title}<span className="muted"> · {r.project}</span></span>
+                  <span className="recap-num">{money(r.cost)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
 

@@ -792,6 +792,35 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 .live-sub { display: flex; align-items: center; gap: 8px; margin: 4px 0 -2px 2px; font-size: 12px; font-weight: 650; color: var(--muted); letter-spacing: 0.02em; }
 @media (max-width: 1000px) { .live-row { grid-template-columns: 1fr; } .live-side { justify-self: stretch; justify-content: space-between; } }
 
+.ins-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.ins-row .card { display: flex; flex-direction: column; gap: 10px; }
+.proj { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ok-line { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.ok-line svg { color: var(--done); }
+.findings { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.findings li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--card-2); border: 1px solid var(--border); }
+.findings li > svg { color: var(--needs); flex: none; }
+.finding-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.finding-save { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.finding-save small { margin: 0; font-size: 11px; font-weight: 500; }
+.model-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.model-list li { display: grid; grid-template-columns: minmax(90px, 140px) 1fr auto; align-items: center; gap: 12px; font-size: 13px; }
+.model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.model-num { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.model-num small { margin: 0; font-size: 11px; font-weight: 500; }
+.weekdays { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; text-align: center; font-size: 12.5px; }
+.weekdays li { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.weekday-bar { display: flex; align-items: flex-end; width: 100%; max-width: 64px; height: 110px; border-radius: 8px; background: var(--card-2); overflow: hidden; }
+.weekday-bar span { display: block; width: 100%; border-radius: 6px 6px 0 0; background: var(--accent); }
+.focus-card { display: flex; flex-direction: column; gap: 12px; }
+.focus-line { font-size: 15px; color: var(--ink-2); }
+.focus-line strong { color: var(--ink); }
+.focus-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.focus-work { background: var(--accent); }
+.focus-wait { background: var(--needs); }
+.focus-key { display: flex; gap: 20px; font-size: 12.5px; color: var(--muted); }
+.focus-key span { display: inline-flex; align-items: center; gap: 7px; }
+.focus-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
 .projects-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
 .projects-bar .search { flex: 1; min-width: 220px; max-width: 360px; }
 .project-stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); padding-top: 6px; border-top: 1px solid var(--border); }

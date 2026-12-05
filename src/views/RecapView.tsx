@@ -3,6 +3,7 @@ import { dayRecap, type Recap } from "../api";
 import { duration, money } from "../format";
 import { ProviderTag } from "../components/Agents";
 import { ChevronIcon } from "../components/Icons";
+import { Avatar } from "./ProjectsView";
 
 const MAX_BACK = 29;
 const iso = (d: Date) => d.toLocaleDateString("en-CA");
@@ -36,6 +37,8 @@ export function RecapView() {
   const oldest = dayAgo(MAX_BACK);
   const newest = dayAgo(0);
   const total = (f: (p: Recap["projects"][number]) => number) => recap?.projects.reduce((n, p) => n + f(p), 0) ?? 0;
+  const activeTotal = total((p) => p.active_secs);
+  const working = activeTotal + (recap?.waited_secs ?? 0) > 0 ? (activeTotal / (activeTotal + (recap?.waited_secs ?? 0))) * 100 : 100;
   const longest = Math.max(1, ...(recap?.projects.flatMap((p) => p.sessions.map((s) => s.active_secs)) ?? [1]));
 
   return (
@@ -70,6 +73,23 @@ export function RecapView() {
       )}
       {recap && recap.projects.length > 0 && (
         <>
+          <section className="card focus-card">
+            <p className="focus-line">
+              <strong>{recap.projects.reduce((n, p) => n + p.sessions.length, 0)} sessions</strong> across {recap.projects.length} project{recap.projects.length === 1 ? "" : "s"}.
+              Agents worked for <strong>{time(total((p) => p.active_secs))}</strong>
+              {recap.waited_secs > 0 && <> and waited <strong>{time(recap.waited_secs)}</strong> on you.</>}
+            </p>
+            {recap.waited_secs > 0 && (
+              <>
+                <div className="focus-bar" role="img" aria-label={`Agents working ${Math.round(working)}%, waiting on you ${100 - Math.round(working)}%`}>
+                  <span className="focus-work" style={{ width: `${working}%` }} />
+                  <span className="focus-wait" style={{ width: `${100 - working}%` }} />
+                </div>
+                <div className="focus-key"><span><i className="focus-dot focus-work" />Agents working {Math.round(working)}%</span><span><i className="focus-dot focus-wait" />Waiting on you {100 - Math.round(working)}%</span></div>
+              </>
+            )}
+          </section>
+
           <section className="stats stats-3">
             <div className="stat">
               <span className="stat-label">Estimated cost</span>
@@ -95,7 +115,7 @@ export function RecapView() {
             {recap.projects.map((p) => (
               <section key={p.name} className="card recap-card">
                 <div className="recap-head">
-                  <span className="recap-avatar" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
+                  <Avatar name={p.name} size={30} />
                   <h2 className="recap-name">{p.name}</h2>
                   <span className="recap-chips">
                     <span className="chip">{money(p.cost)}</span>

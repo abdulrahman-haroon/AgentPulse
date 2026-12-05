@@ -4,6 +4,9 @@ import { money, tokens } from "../format";
 import { DailyBars, Heatmap, RankedBars } from "../components/Charts";
 
 import { sessionHistory } from "../api";
+import { busiestDay, weekdayAverages } from "../analytics";
+import { useSessionRows, withinDays } from "../useSessionRows";
+import { duration } from "../format";
 import { download, sessionsCsv } from "../csv";
 
 const RANGES = [7, 30] as const;
@@ -15,6 +18,13 @@ export function HistoryView({ data }: { data: Dashboard }) {
   const totalTokens = days.reduce((s, d) => s + d.tokens, 0);
   const active = days.filter((d) => d.cost > 0).length;
   const [error, setError] = useState<string | null>(null);
+  const { rows } = useSessionRows();
+  const inRange = withinDays(rows ?? [], range);
+  const best = busiestDay(days);
+  const weekdays = weekdayAverages(days);
+  const topWeekday = Math.max(0.01, ...weekdays);
+  const activeSecs = inRange.reduce((s, r) => s + r.active_secs, 0);
+  const NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   // Every listed session (not just the selected range), saved by the webview to Downloads.
   const exportCsv = () => {
     setError(null);
@@ -34,6 +44,13 @@ export function HistoryView({ data }: { data: Dashboard }) {
         <button className="ghost" onClick={exportCsv}>Export sessions (CSV)</button>
       </div>
       {error && <p className="reply-error" role="alert">{error}</p>}
+
+      <section className="stats">
+        <div className="stat"><span className="stat-label">Spend</span><span className="stat-value">{money(total)}</span><span className="stat-note">{money(active ? total / active : 0)} per active day</span></div>
+        <div className="stat"><span className="stat-label">Busiest day</span><span className="stat-value">{best ? money(best.cost) : "—"}</span><span className="stat-note">{best ? new Date(`${best.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "no usage yet"}</span></div>
+        <div className="stat"><span className="stat-label">Sessions</span><span className="stat-value">{inRange.length}</span><span className="stat-note">{active} active {active === 1 ? "day" : "days"}</span></div>
+        <div className="stat"><span className="stat-label">Agent time</span><span className="stat-value">{duration(activeSecs * 1000)}</span><span className="stat-note">{tokens(totalTokens)} tokens</span></div>
+      </section>
 
       <section className="card">
         <div className="card-head">
@@ -55,6 +72,19 @@ export function HistoryView({ data }: { data: Dashboard }) {
           <Heatmap grid={data.heatmap} />
         </section>
       </div>
+
+      <section className="card">
+        <h2 className="card-title">Average spend by weekday · last {range} days</h2>
+        <ul className="weekdays">
+          {weekdays.map((v, i) => (
+            <li key={NAMES[i]}>
+              <span className="weekday-bar"><span style={{ height: `${Math.max(3, (v / topWeekday) * 100)}%` }} title={money(v)} /></span>
+              <strong>{NAMES[i]}</strong>
+              <span className="muted">{money(v)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </>
   );
 }
