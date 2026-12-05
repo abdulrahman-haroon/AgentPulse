@@ -58,6 +58,8 @@ pub struct RepoStats {
     pub connect: bool,
     /// When the repo's newest pull request (ever) was opened, looked up only if none fell in the window.
     pub last_pr: Option<String>,
+    /// What is known about a repo that came back empty: the account's permission and the last push.
+    pub note: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -164,7 +166,41 @@ const WINDOW_DAYS: i64 = 180;
 const PARALLEL: usize = 6;
 
 /// Pull requests and issues of each repo opened in the last 90 days, fetched a few repos at a time.
-pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: Vec<String>) -> Result<GithubStats, String> {
+/// How far a fetch has got, polled by the page while it waits.
+#[derive(Default)]
+pub struct Progress {
+    pub done: std::sync::atomic::AtomicUsize,
+    pub total: std::sync::atomic::AtomicUsize,
+    pub phase: std::sync::Mutex<String>,
+}
+
+impl Progress {
+    fn phase(&self, text: &str) {
+        if let Ok(mut p) = self.phase.lock() {
+            *p = text.to_string();
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ProgressView {
+    pub done: usize,
+    pub total: usize,
+    pub phase: String,
+}
+
+impl Progress {
+    pub fn view(&self) -> ProgressView {
+        use std::sync::atomic::Ordering::Relaxed;
+        ProgressView { done: self.done.load(Relaxed), total: self.total.load(Relaxed), phase: self.phase.lock().map(|p| p.clone()).unwrap_or_default() }
+    }
+}
+
+pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: Vec<String>, progress: &Progress) -> Result<GithubStats, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    progress.done.store(0, Relaxed);
+    progress.total.store(targets.len().min(MAX_REPOS), Relaxed);
+    progress.phase("Checking your GitHub sign-ins");
     if !actions::gh_available() {
         return Err("The GitHub CLI (`gh`) is not installed. Get it from cli.github.com, then run `gh auth login`.".into());
     }
@@ -172,7 +208,9 @@ pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: 
     let now = jiff::Timestamp::now();
     let since = now.checked_sub(jiff::SignedDuration::from_hours(WINDOW_DAYS * 24)).map_err(|e| e.to_string())?;
     let since = since.to_zoned_datetime(jiff::tz::TimeZone::UTC).date().to_string();
+    progress.phase("Asking SSH which GitHub user each profile is");
     let ctx = Accounts::load(targets, all_accounts);
+    progress.phase("Reading pull requests and issues");
     let query = format!("created:>={since}");
     let mut out = Vec::new();
     for batch in targets.iter().filter(|t| valid_repo(&t.repo)).take(MAX_REPOS).collect::<Vec<_>>().chunks(PARALLEL) {
@@ -181,12 +219,17 @@ pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: 
                 .iter()
                 .map(|t| {
                     let (query, ctx) = (&query, &ctx);
-                    scope.spawn(move || query_repo(t, query, ctx))
+                    scope.spawn(move || {
+                        let stats = query_repo(t, query, ctx);
+                        progress.done.fetch_add(1, Relaxed);
+                        stats
+                    })
                 })
                 .collect();
             out.extend(jobs.into_iter().filter_map(|j| j.join().ok()));
         });
     }
+    progress.phase("Done");
     let signed_in: Vec<String> = ctx.signed_in.iter().map(|a| a.0.clone()).collect();
     let mut profiles: Vec<Profile> = ctx.logins.iter().map(|(alias, login)| Profile { alias: alias.clone(), connected: login.as_ref().is_some_and(|l| signed_in.iter().any(|s| s.eq_ignore_ascii_case(l))), login: login.clone() }).collect();
     profiles.sort_by(|a, b| a.alias.cmp(&b.alias));
@@ -224,6 +267,20 @@ fn newest_pr(repo: &str, token: Option<&str>) -> Option<String> {
     instant(&v[0], "createdAt")
 }
 
+/// Why a repo might be empty: what the account may do there and when anything was last pushed.
+fn describe(repo: &str, token: Option<&str>) -> Option<String> {
+    let text = actions::run_gh_as(&["repo", "view", repo, "--json", "viewerPermission,pushedAt,isPrivate"], token).map_err(|e| e.chars().take(160).collect::<String>());
+    let v: Value = match text {
+        Ok(t) => serde_json::from_str(&t).ok()?,
+        Err(e) => return Some(e),
+    };
+    let permission = v["viewerPermission"].as_str().unwrap_or("unknown").to_ascii_lowercase();
+    Some(match instant(&v, "pushedAt") {
+        Some(at) => format!("this account has {permission} access; last push {at}"),
+        None => format!("this account has {permission} access"),
+    })
+}
+
 fn not_visible(error: &str) -> bool {
     error.contains("Could not resolve to a Repository") || error.contains("Not Found") || error.contains("404")
 }
@@ -240,8 +297,10 @@ fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
     let login = t.alias.as_ref().and_then(|a| ctx.logins.get(a)).cloned().flatten();
     let stats = |prs: Vec<Pr>, issues: Vec<Issue>, error: Option<String>, account: Option<String>, connect: bool| {
         let token = account.as_ref().and_then(|a| ctx.others.iter().find(|(n, _)| n == a)).map(|(_, tok)| tok.as_str());
-        let last_pr = if prs.is_empty() && error.is_none() { newest_pr(repo, token) } else { None };
-        RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect, last_pr }
+        let empty = prs.is_empty() && error.is_none();
+        let last_pr = if empty { newest_pr(repo, token) } else { None };
+        let note = if empty && last_pr.is_none() { describe(repo, token) } else { None };
+        RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect, last_pr, note }
     };
 
     let first = ask(None);

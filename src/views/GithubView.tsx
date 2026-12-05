@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getSettings, githubConnect, githubStats, saveSettings, type GithubStats } from "../api";
+import { getSettings, githubAccounts, githubConnect, githubProgress, githubStats, saveSettings, type GithubProgress, type GithubStats } from "../api";
 import { classify, within } from "../githubStats";
 import { useSessionRows } from "../useSessionRows";
 import { SearchSelect } from "../components/SearchSelect";
-import { AlertIcon, CheckIcon, PrIcon } from "../components/Icons";
+import { AlertIcon, CheckIcon, PrIcon, SpinIcon } from "../components/Icons";
 import { since } from "../format";
 import { Accounts } from "./github/Accounts";
 import { Issues } from "./github/Issues";
@@ -14,6 +14,25 @@ import { Repositories } from "./github/Repositories";
 const RANGES = [30, 90, 180] as const;
 type Tab = "overview" | "prs" | "issues" | "repos" | "accounts";
 const TABS: [Tab, string][] = [["overview", "Overview"], ["prs", "Pull requests"], ["issues", "Issues"], ["repos", "Repositories"], ["accounts", "Accounts"]];
+
+function Loader({ elapsed }: { elapsed: number }) {
+  const [p, setP] = useState<GithubProgress | null>(null);
+  useEffect(() => {
+    const t = setInterval(() => githubProgress().then(setP).catch(() => {}), 500);
+    return () => clearInterval(t);
+  }, []);
+  const known = p && p.total > 0;
+  return (
+    <div className="gh-loader" role="status" aria-live="polite">
+      <span className="gh-loader-spin"><SpinIcon size={22} /></span>
+      <div className="gh-loader-text">
+        <strong>{p?.phase || "Starting"}…</strong>
+        <span className="muted">{known ? `${p.done} of ${p.total} repositories read` : "Getting ready"} · {elapsed}s</span>
+        <span className={`gh-loader-bar ${known && p.done > 0 ? "" : "gh-loader-bar-wait"}`}><span style={known && p.done > 0 ? { width: `${(p.done / p.total) * 100}%` } : undefined} /></span>
+      </div>
+    </div>
+  );
+}
 
 function Consent({ onEnable, busy }: { onEnable: () => void; busy: boolean }) {
   return (
@@ -42,7 +61,16 @@ export function GithubView() {
   const [repo, setRepo] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [connectedFor, setConnectedFor] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
   const { rows } = useSessionRows();
+
+  useEffect(() => {
+    if (!loading) return;
+    setElapsed(0);
+    const t = setInterval(() => setElapsed((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [loading]);
 
   const load = useCallback((refresh: boolean) => {
     setLoading(true);
@@ -72,8 +100,30 @@ export function GithubView() {
   };
   const connect = (login: string | null) => {
     setConnectedFor(login ?? "the account you want");
-    githubConnect().catch((e) => setError(String(e)));
+    setWaitingSince(Date.now());
+    githubConnect().catch((e) => {
+      setError(String(e));
+      setWaitingSince(null);
+    });
   };
+
+  useEffect(() => {
+    if (waitingSince === null) return;
+    const before = stats?.signed_in.length ?? 0;
+    const t = setInterval(() => {
+      githubAccounts().then((a) => {
+        if (a.length > before) {
+          setWaitingSince(null);
+          load(true);
+        }
+      }).catch(() => {});
+    }, 3000);
+    const giveUp = setTimeout(() => setWaitingSince(null), 10 * 60_000);
+    return () => {
+      clearInterval(t);
+      clearTimeout(giveUp);
+    };
+  }, [waitingSince, stats, load]);
 
   const now = Date.now();
   const repos = useMemo(() => (stats?.repos ?? []).filter((r) => repo === null || r.repo === repo), [stats, repo]);
@@ -95,7 +145,7 @@ export function GithubView() {
           {RANGES.map((r) => <button key={r} className={`seg ${range === r ? "seg-on" : ""}`} aria-pressed={range === r} onClick={() => setRange(r)}>{r} days</button>)}
         </div>
         <span className="muted gh-updated">{stats ? `Updated ${since(stats.fetched_at)} ago` : ""}</span>
-        <button type="button" className="ghost" disabled={loading} onClick={() => load(true)}>{loading ? "Refreshing…" : "Refresh"}</button>
+        <button type="button" className="ghost" disabled={loading} onClick={() => load(true)}>{loading ? <><SpinIcon size={13} /> Refreshing</> : "Refresh"}</button>
       </div>
 
       {error && (
@@ -140,7 +190,7 @@ export function GithubView() {
         ))}
       </div>
 
-      {!stats && !error && <div className="loading"><span className="loading-bar" /><p className="muted">Asking GitHub about your repositories…</p></div>}
+      {loading && <Loader elapsed={elapsed} />}
       {stats && stats.repos.length === 0 && (
         <div className="empty">
           <h3>No GitHub repositories found</h3>
@@ -156,7 +206,7 @@ export function GithubView() {
           {tab === "prs" && <PullRequests v={view} />}
           {tab === "issues" && <Issues v={view} />}
           {tab === "repos" && <Repositories v={{ ...view, repos }} />}
-          {tab === "accounts" && <Accounts stats={stats} allAccounts={allAccounts} loading={loading} connectedFor={connectedFor} onAllAccounts={(on) => save({ enabled: true, all_accounts: on })} onConnect={connect} />}
+          {tab === "accounts" && <Accounts stats={stats} allAccounts={allAccounts} loading={loading} connectedFor={connectedFor} waiting={waitingSince !== null} onAllAccounts={(on) => save({ enabled: true, all_accounts: on })} onConnect={connect} />}
         </>
       )}
     </div>

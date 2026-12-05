@@ -17,7 +17,7 @@ export function Repositories({ v }: { v: View }) {
           {rows.map(({ r, count, share }) => (
             <tr key={r.repo} className={r.error ? "gh-row-bad" : ""}>
               <td><Repo name={r.repo} profile={r.profile} /></td>
-              <td>{r.error ? <span className="gh-bad">{r.error}</span> : r.account ?? "default account"}</td>
+              <td>{r.error ? <span className="gh-bad">{r.error}</span> : <>{r.account ?? "default account"}{r.note && <span className="gh-note">{r.note}</span>}</>}</td>
               <td>{r.error ? "—" : count}</td>
               <td>{r.error || !count ? "—" : `${Math.round(share)}%`}</td>
               <td>{r.error ? "—" : r.issues.length}</td>

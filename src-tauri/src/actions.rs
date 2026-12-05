@@ -470,12 +470,29 @@ pub fn ssh_login(alias: &str) -> Option<String> {
 }
 
 /// Opens a terminal running `gh auth login` so the user can add another GitHub account (the CLI keeps several).
+/// Launched through `start`, which gives the new console window real input and output (a GUI app has none
+/// to hand down), and `cmd /K`, which keeps the window open so the result stays readable. The command line is
+/// fixed text plus the `gh` path found on PATH.
+#[cfg(windows)]
 pub fn gh_login() -> Result<(), String> {
-    let exe = find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).ok_or("The GitHub CLI (`gh`) is not installed.")?;
-    let mut cmd = command(&exe);
-    cmd.args(["auth", "login", "--hostname", "github.com", "--web"]).current_dir(std::env::temp_dir());
-    flags(&mut cmd, CREATE_NEW_CONSOLE).spawn().map_err(|e| e.to_string())?;
+    use std::os::windows::process::CommandExt;
+    let exe = find_on_path(&["gh.exe"]).ok_or("The GitHub CLI (`gh`) is not installed.")?;
+    let path = exe.to_string_lossy();
+    if path.contains(['"', '%', '^', '&', '|', '<', '>']) {
+        return Err("The GitHub CLI is installed in a folder whose name can't be used here. Run `gh auth login` yourself.".into());
+    }
+    Command::new("cmd.exe")
+        .raw_arg(format!(r#"/C start "Jharoka: sign in to GitHub" cmd.exe /K ""{path}" auth login --hostname github.com --git-protocol https --web""#))
+        .current_dir(std::env::temp_dir())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn gh_login() -> Result<(), String> {
+    Err("Run `gh auth login` in a terminal, then press Refresh.".into())
 }
 
 pub fn agent_available(agent: StartAgent) -> Result<PathBuf, String> {

@@ -48,6 +48,7 @@ struct AppState {
     claude_limits_path: PathBuf,
     settings: Mutex<settings::Settings>,
     github: Mutex<Option<(std::time::Instant, github::GithubStats)>>,
+    github_progress: github::Progress,
     settings_path: PathBuf,
     approvals: events::Approvals,
     /// Where answers to permission prompts are dropped for the waiting hook script.
@@ -147,11 +148,23 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
             }
             (repos, checked, unmatched)
         };
-        let stats = github::fetch(&repos, all_accounts, checked, unmatched)?;
+        let stats = github::fetch(&repos, all_accounts, checked, unmatched, &state.github_progress)?;
         *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
         Ok(stats)
     })
     .await
+}
+
+/// How far the running GitHub fetch has got.
+#[tauri::command]
+fn github_progress(state: TauriState<'_, AppState>) -> github::ProgressView {
+    state.github_progress.view()
+}
+
+/// The accounts the GitHub CLI is signed in with (cheap: no repository is read).
+#[tauri::command]
+async fn github_accounts(app: AppHandle) -> Result<Vec<String>, String> {
+    blocking(app, move |_| Ok(actions::gh_accounts().into_iter().map(|a| a.0).collect())).await
 }
 
 /// Opens a terminal where the user adds another GitHub account to the GitHub CLI.
@@ -1285,6 +1298,8 @@ pub fn run() {
             calibrate_claude,
             github_stats,
             github_connect,
+            github_progress,
+            github_accounts,
             test_push,
             test_sound,
             set_sound,
@@ -1351,6 +1366,7 @@ pub fn run() {
                 claude_limits_path: data.join("claude-limits.json"),
                 settings: Mutex::new(settings::load(&data.join("settings.json"))),
                 github: Mutex::new(None),
+                github_progress: github::Progress::default(),
                 settings_path: data.join("settings.json"),
                 approvals: approvals.clone(),
                 decisions_dir: data.join("decisions"),

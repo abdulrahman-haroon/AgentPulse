@@ -1,10 +1,10 @@
-import { CheckIcon, AlertIcon } from "../../components/Icons";
+import { AlertIcon, CheckIcon, SpinIcon } from "../../components/Icons";
 import type { GithubStats } from "../../api";
 import { Repo } from "./shared";
 
-type Props = { stats: GithubStats; allAccounts: boolean; loading: boolean; connectedFor: string | null; onAllAccounts: (on: boolean) => void; onConnect: (login: string | null) => void };
+type Props = { stats: GithubStats; allAccounts: boolean; loading: boolean; connectedFor: string | null; waiting: boolean; onAllAccounts: (on: boolean) => void; onConnect: (login: string | null) => void };
 
-export function Accounts({ stats, allAccounts, loading, connectedFor, onAllAccounts, onConnect }: Props) {
+export function Accounts({ stats, allAccounts, loading, connectedFor, waiting, onAllAccounts, onConnect }: Props) {
   const direct = stats.repos.filter((r) => !r.profile);
   return (
     <>
@@ -46,7 +46,19 @@ export function Accounts({ stats, allAccounts, loading, connectedFor, onAllAccou
             })}
           </ul>
         )}
-        {connectedFor && <p className="callout">A terminal window opened. Pick “Login with a web browser”, approve while signed in to GitHub as <strong>{connectedFor}</strong>, then press Refresh.</p>}
+        {connectedFor && (
+          <div className="gh-wait" role="status" aria-live="polite">
+            {waiting ? <span className="gh-loader-spin"><SpinIcon size={20} /></span> : <span className="gh-ok"><CheckIcon /></span>}
+            <div>
+              <strong>{waiting ? `Waiting for you to sign in as ${connectedFor}…` : "Sign-in window closed"}</strong>
+              <p className="muted">
+                {waiting
+                  ? <>A terminal opened. Press Enter to open the browser, paste the one-time code, and approve while signed in to GitHub as <strong>{connectedFor}</strong>. This page continues by itself when it's done.</>
+                  : "If the account was added, the profile above shows Connected after a refresh."}
+              </p>
+            </div>
+          </div>
+        )}
         {direct.length > 0 && <p className="footnote">{direct.length} repositor{direct.length === 1 ? "y is" : "ies are"} cloned straight from github.com and use the GitHub CLI's active account: <Repo name={direct[0].repo} />{direct.length > 1 ? ` and ${direct.length - 1} more` : ""}.</p>}
       </section>
 

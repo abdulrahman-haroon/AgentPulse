@@ -16,6 +16,8 @@ fn main() {
         "calibrate_claude",
         "github_stats",
         "github_connect",
+        "github_progress",
+        "github_accounts",
         "test_push",
         "test_sound",
         "set_sound",

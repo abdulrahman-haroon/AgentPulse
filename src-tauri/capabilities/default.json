@@ -18,6 +18,8 @@
     "allow-calibrate-claude",
     "allow-github-stats",
     "allow-github-connect",
+    "allow-github-progress",
+    "allow-github-accounts",
     "allow-test-push",
     "allow-test-sound",
     "allow-decide-permission",

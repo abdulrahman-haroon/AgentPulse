@@ -840,6 +840,16 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 @media (max-width: 900px) { .skeleton-kpis { grid-template-columns: repeat(2, 1fr); } }
 .card-subtitle { font-size: 14px; font-weight: 650; margin-top: 6px; }
 .gh { display: flex; flex-direction: column; gap: 18px; }
+.gh-loader { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); }
+.gh-loader-spin { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); flex: none; }
+.gh-loader-spin svg { animation: spin 1s linear infinite; }
+.gh-loader-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; font-size: 13.5px; }
+.gh-loader-bar { display: block; height: 6px; border-radius: 3px; background: var(--card-3); overflow: hidden; margin-top: 6px; }
+.gh-loader-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.4s ease; }
+.gh-loader-bar-wait span { width: 35%; animation: map-slide 1.4s ease-in-out infinite; }
+.gh-wait { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid var(--border); }
+.gh-wait p { margin-top: 4px; font-size: 13px; max-width: 70ch; }
+.gh-note { display: block; font-size: 12px; color: var(--muted); white-space: normal; max-width: 340px; }
 .gh-chart { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
 .gh-chart-plot { position: relative; height: 230px; padding-left: 34px; }
 .gh-grid { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border-strong); pointer-events: none; }
