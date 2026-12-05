@@ -413,7 +413,7 @@ fn capture(exe: &Path, args: &[&str], token: Option<&str>, timeout: std::time::D
     let mut err = child.stderr.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
         let mut buf = String::new();
-        let _ = (&mut out).take(GH_MAX_OUTPUT).read_to_string(&mut buf);
+        let _ = (&mut out).take(GH_MAX_OUTPUT + 1).read_to_string(&mut buf);
         buf
     });
     let errors = std::thread::spawn(move || {
@@ -433,7 +433,11 @@ fn capture(exe: &Path, args: &[&str], token: Option<&str>, timeout: std::time::D
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     };
-    Ok((status.success(), reader.join().unwrap_or_default(), errors.join().unwrap_or_default()))
+    let stdout = reader.join().unwrap_or_default();
+    if stdout.len() as u64 > GH_MAX_OUTPUT {
+        return Err("GitHub's answer was too large to read.".into());
+    }
+    Ok((status.success(), stdout, errors.join().unwrap_or_default()))
 }
 
 pub fn run_gh_as(args: &[&str], token: Option<&str>) -> Result<String, String> {

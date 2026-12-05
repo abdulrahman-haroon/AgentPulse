@@ -290,7 +290,7 @@ export const mapProject = (project: string, agent: StartAgent) => invoke<string>
 export const calibrateClaude = (fiveHourPercent: number | null, weeklyPercent: number | null, weeklyResets: string | null) =>
   invoke<Settings>("calibrate_claude", { fiveHourPercent, weeklyPercent, weeklyResets });
 
-export type GithubStats = { signed_in: string[]; profiles: import("./githubStats").Profile[]; repos: import("./githubStats").Repo[]; since: string; fetched_at: string; checked: number; unmatched: string[] };
+export type GithubStats = { signed_in: string[]; active: string | null; profiles: import("./githubStats").Profile[]; repos: import("./githubStats").Repo[]; since: string; fetched_at: string; checked: number; unmatched: string[] };
 export const githubStats = (refresh: boolean) => invoke<GithubStats>("github_stats", { refresh });
 export const githubConnect = () => invoke("github_connect");
 export type GithubProgress = { done: number; total: number; phase: string };

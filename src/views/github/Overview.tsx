@@ -24,6 +24,7 @@ export function Overview({ v }: { v: View }) {
   const ai = v.prs.filter(isAi);
   const aiC = cohort(ai);
   const humanC = cohort(v.prs.filter((p) => p.origin === "human"));
+  const everyone = cohort(v.prs);
   const marked = ai.filter((p) => p.origin === "marked").length;
   const issues = issueStats(within(v.repos.flatMap((r) => r.issues), v.range, v.now));
   const agents = byAgent(v.prs);
@@ -31,7 +32,7 @@ export function Overview({ v }: { v: View }) {
   return (
     <>
       <section className="stats">
-        <div className="stat"><span className="stat-label">Pull requests</span><span className="stat-value">{v.prs.length}</span><span className="stat-note">{aiC.merged + humanC.merged} merged · {aiC.open + humanC.open} open</span></div>
+        <div className="stat"><span className="stat-label">Pull requests</span><span className="stat-value">{v.prs.length}</span><span className="stat-note">{everyone.merged} merged · {everyone.closed} closed · {everyone.open} open</span></div>
         <div className="stat"><span className="stat-label">Made with agents</span><span className="stat-value">{v.prs.length ? Math.round((ai.length / v.prs.length) * 100) : 0}%</span><span className="stat-note">{ai.length} PRs · {marked} confirmed · {ai.length - marked} likely</span></div>
         <div className="stat"><span className="stat-label">Issues opened</span><span className="stat-value">{issues.opened}</span><span className="stat-note">{issues.closed} closed · {issues.open} open</span></div>
         <div className="stat"><span className="stat-label">Issue close time</span><span className="stat-value">{issues.daysToClose === null ? "—" : duration(issues.daysToClose * 86_400_000)}</span><span className="stat-note">median</span></div>

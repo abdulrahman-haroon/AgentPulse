@@ -59,6 +59,7 @@ export function GithubView() {
   const [loading, setLoading] = useState(false);
   const [range, setRange] = useState<(typeof RANGES)[number]>(90);
   const [repo, setRepo] = useState<string | null>(null);
+  const [profile, setProfile] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [connectedFor, setConnectedFor] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -126,7 +127,8 @@ export function GithubView() {
   }, [waitingSince, stats, load]);
 
   const now = Date.now();
-  const repos = useMemo(() => (stats?.repos ?? []).filter((r) => repo === null || r.repo === repo), [stats, repo]);
+  const scoped = useMemo(() => (stats?.repos ?? []).filter((r) => profile === null || r.profile === profile), [stats, profile]);
+  const repos = useMemo(() => scoped.filter((r) => repo === null || r.repo === repo), [scoped, repo]);
   const all = useMemo(() => classify(repos.filter((r) => !r.error), rows ?? []), [repos, rows]);
   const prs = within(all, range, now);
   const failed = (stats?.repos ?? []).filter((r) => r.error);
@@ -140,7 +142,8 @@ export function GithubView() {
   return (
     <div className="gh">
       <div className="projects-bar">
-        <SearchSelect label="Repository" allLabel="All repositories" options={(stats?.repos ?? []).filter((r) => !r.error).map((r) => r.repo)} value={repo} onChange={setRepo} />
+        <SearchSelect label="Repository" allLabel="All repositories" options={scoped.filter((r) => !r.error).map((r) => r.repo)} value={repo} onChange={setRepo} />
+        {(stats?.profiles.length ?? 0) > 0 && <SearchSelect label="Account" allLabel="All accounts" options={stats!.profiles.map((p) => p.alias)} value={profile} onChange={(p) => { setProfile(p); setRepo(null); }} />}
         <div className="filters" role="group" aria-label="Time range">
           {RANGES.map((r) => <button key={r} className={`seg ${range === r ? "seg-on" : ""}`} aria-pressed={range === r} onClick={() => setRange(r)}>{r} days</button>)}
         </div>
@@ -205,7 +208,7 @@ export function GithubView() {
           {tab === "overview" && <Overview v={view} />}
           {tab === "prs" && <PullRequests v={view} />}
           {tab === "issues" && <Issues v={view} />}
-          {tab === "repos" && <Repositories v={{ ...view, repos }} />}
+          {tab === "repos" && <Repositories v={view} all={repos} onOpen={(r) => { setRepo(r); setTab("prs"); }} />}
           {tab === "accounts" && <Accounts stats={stats} allAccounts={allAccounts} loading={loading} connectedFor={connectedFor} waiting={waitingSince !== null} onAllAccounts={(on) => save({ enabled: true, all_accounts: on })} onConnect={connect} />}
         </>
       )}

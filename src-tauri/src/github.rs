@@ -74,6 +74,8 @@ pub struct Profile {
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct GithubStats {
     pub signed_in: Vec<String>,
+    /// The account the GitHub CLI uses by default.
+    pub active: Option<String>,
     pub profiles: Vec<Profile>,
     pub repos: Vec<RepoStats>,
     pub since: String,
@@ -233,7 +235,7 @@ pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: 
     let signed_in: Vec<String> = ctx.signed_in.iter().map(|a| a.0.clone()).collect();
     let mut profiles: Vec<Profile> = ctx.logins.iter().map(|(alias, login)| Profile { alias: alias.clone(), connected: login.as_ref().is_some_and(|l| signed_in.iter().any(|s| s.eq_ignore_ascii_case(l))), login: login.clone() }).collect();
     profiles.sort_by(|a, b| a.alias.cmp(&b.alias));
-    Ok(GithubStats { signed_in, profiles, repos: out, since, fetched_at: now.to_string(), checked, unmatched })
+    Ok(GithubStats { signed_in, active: ctx.active.clone(), profiles, repos: out, since, fetched_at: now.to_string(), checked, unmatched })
 }
 
 /// The GitHub CLI's signed-in accounts and which GitHub user each SSH profile belongs to.
@@ -267,22 +269,17 @@ fn newest_pr(repo: &str, token: Option<&str>) -> Option<String> {
     instant(&v[0], "createdAt")
 }
 
-/// Why a repo might be empty: what the account may do there and when anything was last pushed.
-fn describe(repo: &str, token: Option<&str>) -> Option<String> {
-    let text = actions::run_gh_as(&["repo", "view", repo, "--json", "viewerPermission,pushedAt,isPrivate"], token).map_err(|e| e.chars().take(160).collect::<String>());
-    let v: Value = match text {
-        Ok(t) => serde_json::from_str(&t).ok()?,
-        Err(e) => return Some(e),
-    };
+/// Whether an account can see the repo, and what it may do there. `gh pr list --search` answers an
+/// empty list for a repository the account cannot see instead of failing, so visibility is asked
+/// separately, with a call that does fail.
+fn probe(repo: &str, token: Option<&str>) -> Result<String, String> {
+    let text = actions::run_gh_as(&["repo", "view", repo, "--json", "viewerPermission,pushedAt"], token)?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let permission = v["viewerPermission"].as_str().unwrap_or("unknown").to_ascii_lowercase();
-    Some(match instant(&v, "pushedAt") {
-        Some(at) => format!("this account has {permission} access; last push {at}"),
-        None => format!("this account has {permission} access"),
+    Ok(match instant(&v, "pushedAt") {
+        Some(at) => format!("{permission} access; last push {at}"),
+        None => format!("{permission} access"),
     })
-}
-
-fn not_visible(error: &str) -> bool {
-    error.contains("Could not resolve to a Repository") || error.contains("Not Found") || error.contains("404")
 }
 
 fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
@@ -295,34 +292,45 @@ fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
         Ok::<_, String>((merge_marks(parse_prs(&prs), &with_commits), issues))
     };
     let login = t.alias.as_ref().and_then(|a| ctx.logins.get(a)).cloned().flatten();
-    let stats = |prs: Vec<Pr>, issues: Vec<Issue>, error: Option<String>, account: Option<String>, connect: bool| {
-        let token = account.as_ref().and_then(|a| ctx.others.iter().find(|(n, _)| n == a)).map(|(_, tok)| tok.as_str());
-        let empty = prs.is_empty() && error.is_none();
-        let last_pr = if empty { newest_pr(repo, token) } else { None };
-        let note = if empty && last_pr.is_none() { describe(repo, token) } else { None };
+    let result = |prs: Vec<Pr>, issues: Vec<Issue>, error: Option<String>, account: Option<String>, connect: bool, note: Option<String>, token: Option<&str>| {
+        let last_pr = if prs.is_empty() && error.is_none() { newest_pr(repo, token) } else { None };
         RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect, last_pr, note }
     };
+    let is = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
 
-    let first = ask(None);
-    let Err(e) = first else {
-        let (prs, issues) = first.unwrap_or_default();
-        return stats(prs, issues, None, None, false);
-    };
-    if !not_visible(&e) || !ctx.all_accounts {
-        return stats(vec![], vec![], Some(if not_visible(&e) { "not visible to the account the GitHub CLI is using".into() } else { e }), None, false);
-    }
-    let mine = |name: &str| login.as_deref().is_none_or(|l| l.eq_ignore_ascii_case(name));
-    for (name, token) in ctx.others.iter().filter(|(n, _)| mine(n)) {
-        if let Ok((prs, issues)) = ask(Some(token)) {
-            return stats(prs, issues, None, Some(name.clone()), false);
+    // The account the SSH profile signs in as comes first; without that knowledge, the active one and then the rest.
+    let mut candidates: Vec<(Option<&str>, Option<&str>)> = Vec::new();
+    let active = ctx.active.as_deref();
+    match login.as_deref() {
+        Some(l) if active.is_some_and(|a| is(a, l)) => candidates.push((active, None)),
+        Some(l) => match ctx.others.iter().find(|(n, _)| is(n, l)) {
+            Some((n, tok)) => candidates.push((Some(n), Some(tok))),
+            None => candidates.push((active, None)),
+        },
+        None => {
+            candidates.push((active, None));
+            candidates.extend(ctx.others.iter().map(|(n, tok)| (Some(n.as_str()), Some(tok.as_str()))));
         }
     }
-    let known = login.as_deref().is_some_and(|l| ctx.active.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(l)) || ctx.others.iter().any(|(n, _)| n.eq_ignore_ascii_case(l)));
-    match &login {
-        Some(l) if !known => stats(vec![], vec![], Some(format!("its SSH profile signs in as {l}, who is not signed in to the GitHub CLI")), None, true),
-        Some(l) => stats(vec![], vec![], Some(format!("{l} has no access to this repository")), None, false),
-        None => stats(vec![], vec![], Some("no signed-in account can see it".into()), None, false),
+    for (name, token) in &candidates {
+        if let Ok(note) = probe(repo, *token) {
+            return match ask(*token) {
+                Ok((prs, issues)) => {
+                    let empty = prs.is_empty();
+                    result(prs, issues, None, token.and(*name).map(String::from), false, empty.then_some(note), *token)
+                }
+                Err(e) => result(vec![], vec![], Some(e), None, false, None, *token),
+            };
+        }
     }
+    let known = login.as_deref().is_some_and(|l| active.is_some_and(|a| is(a, l)) || ctx.others.iter().any(|(n, _)| is(n, l)));
+    let (error, connect) = match &login {
+        Some(l) if !known && ctx.all_accounts => (format!("its SSH profile signs in as {l}, who is not signed in to the GitHub CLI"), true),
+        Some(l) if !known => (format!("its SSH profile signs in as {l}; turn on “use all my signed-in accounts” to read it"), false),
+        Some(l) => (format!("{l} has no access to this repository"), false),
+        None => ("no signed-in account can see it".into(), false),
+    };
+    result(vec![], vec![], Some(error), None, connect, None, None)
 }
 
 /// Adds the agent found through commit trailers to PRs the lighter query could not identify.

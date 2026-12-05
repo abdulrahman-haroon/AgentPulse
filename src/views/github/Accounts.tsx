@@ -64,8 +64,9 @@ export function Accounts({ stats, allAccounts, loading, connectedFor, waiting, o
 
       <section className="card">
         <h2 className="card-title">GitHub CLI accounts</h2>
+        <p className="muted">The GitHub CLI keeps every account you sign in with. The newest sign-in becomes its primary one. Jharoka does not depend on that: it reads each repository with the account its SSH profile belongs to.</p>
         {stats.signed_in.length === 0 ? <p className="muted">None signed in.</p> : (
-          <ul className="gh-cli">{stats.signed_in.map((a) => <li key={a}><CheckIcon /> {a}</li>)}</ul>
+          <ul className="gh-cli">{stats.signed_in.map((a) => <li key={a}><CheckIcon /> {a}{a === stats.active && <span className="gh-primary" title="The account the GitHub CLI uses when no other is chosen">Primary in GitHub CLI</span>}</li>)}</ul>
         )}
         <div className="composer-buttons"><button type="button" className="ghost" onClick={() => onConnect(null)}>Add another account…</button></div>
       </section>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SearchIcon } from "../../components/Icons";
 import { duration } from "../../format";
 import { issueStats, within } from "../../githubStats";
 import { profileOf, Repo, type View } from "./shared";
@@ -7,9 +8,10 @@ const STATES = [["all", "All"], ["open", "Open"], ["closed", "Closed"]] as const
 
 export function Issues({ v }: { v: View }) {
   const [state, setState] = useState<(typeof STATES)[number][0]>("all");
+  const [text, setText] = useState("");
   const all = within(v.repos.flatMap((r) => r.issues.map((i) => ({ ...i, repo: r.repo }))), v.range, v.now);
   const stats = issueStats(all);
-  const shown = all.filter((i) => state === "all" || i.state === state).sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  const shown = all.filter((i) => state === "all" || i.state === state).filter((i) => !text.trim() || `${i.title} ${i.author} ${i.repo} #${i.number}`.toLowerCase().includes(text.trim().toLowerCase())).sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
   return (
     <>
       <section className="stats stats-3">
@@ -19,6 +21,7 @@ export function Issues({ v }: { v: View }) {
       </section>
       <section className="card">
         <div className="gh-filters">
+          <label className="search gh-search"><SearchIcon size={15} /><input type="search" placeholder="Search title, author, repository" aria-label="Search issues" value={text} onChange={(e) => setText(e.target.value)} /></label>
           <div className="filters" role="radiogroup" aria-label="State">
             {STATES.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={state === id} className={`seg ${state === id ? "seg-on" : ""}`} onClick={() => setState(id)}>{label}</button>)}
           </div>
