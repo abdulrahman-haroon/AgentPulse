@@ -9,9 +9,19 @@ type Sort = "recent" | "cost" | "sessions";
 const SORTS: [Sort, string][] = [["recent", "Recent"], ["cost", "Most spent"], ["sessions", "Most sessions"]];
 
 export const hueOf = (name: string) => [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
-export const Avatar = ({ name, size = 34 }: { name: string; size?: number }) => (
-  <span className="project-avatar" style={{ width: size, height: size, ["--hue" as string]: hueOf(name) }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
-);
+export const Avatar = ({ name, size = 34 }: { name: string; size?: number }) => {
+  const hash = [...name].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+  const cells = Array.from({ length: 15 }, (_, i) => {
+    if (!(hash & (1 << i)) && i !== 7) return null;
+    const x = i % 3, y = Math.floor(i / 3);
+    return <g key={i}><rect x={x} y={y} width=".78" height=".78" rx=".15" />{x < 2 && <rect x={4 - x} y={y} width=".78" height=".78" rx=".15" />}</g>;
+  });
+  return (
+    <span className="project-avatar" style={{ width: size, height: size, ["--hue" as string]: hueOf(name) }} aria-hidden="true">
+      <svg viewBox="-.11 -.11 5 5" focusable="false">{cells}</svg>
+    </span>
+  );
+};
 
 export function ProjectsView({ data, selected, onSelect, onOpenSession }: { data: Dashboard | null; selected: string | null; onSelect: (project: string | null) => void; onOpenSession: (id: string) => void }) {
   const [rows, setRows] = useState<SessionRow[] | null>(null);
@@ -63,11 +73,11 @@ export function ProjectsView({ data, selected, onSelect, onOpenSession }: { data
                   <span className="project-name">{name}</span>
                   {live.length > 0 && <span className={`badge ${needs ? "badge-needs_you" : "badge-working"}`}>{needs ? "Needs you" : `${live.length} working`}</span>}
                 </span>
-                <span className="project-latest">{list[0].title}</span>
+                <span className="project-latest" title={list[0].title}>{list[0].title}</span>
                 <span className="project-stats">
-                  <span><strong>{list.length}</strong> session{list.length === 1 ? "" : "s"}</span>
-                  <span><strong>{money(cost(list))}</strong> spent</span>
-                  <span><strong>{tokens(list.reduce((s, r) => s + r.tokens, 0))}</strong> tokens</span>
+                  <span><strong>{list.length}</strong><small>Sessions</small></span>
+                  <span><strong>{money(cost(list))}</strong><small>Est. API cost</small></span>
+                  <span><strong>{tokens(list.reduce((s, r) => s + r.tokens, 0))}</strong><small>Tokens</small></span>
                 </span>
                 <span className="project-foot">
                   <span className="project-line">{[...new Set(list.map((r) => r.provider))].map((p) => <ProviderTag key={p} provider={p} />)}</span>

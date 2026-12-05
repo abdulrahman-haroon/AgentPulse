@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
-import { duration, money, since, tokens } from "./format";
-import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, FolderIcon, GraphIcon, ListIcon, SlidersIcon, SpinIcon } from "./components/Icons";
+import { creditAmount, credits, creditsHint, creditValue, duration, money, since, tokens } from "./format";
+import { BellIcon, BellOffIcon, ChevronIcon, ChipIcon, ClockIcon, CloseIcon, ExternalIcon, FolderIcon, GraphIcon, ListIcon, PinIcon, SlidersIcon, SpinIcon, TerminalIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
 import { AgentList, providerName } from "./components/Agents";
 import { ApprovalCard } from "./components/ApprovalCard";
@@ -50,6 +50,7 @@ function store(key: string, value: unknown) {
 }
 
 const FOLDED_KEY = "agentpulse.widgetFolded";
+const FOLDED_LIMITS_KEY = "agentpulse.widgetFoldedLimits";
 const ORDER: Provider[] = ["claude", "copilot", "codex"];
 const RANK: Record<Session["state"], number> = { needs_you: 0, working: 1, done: 2, idle: 3 };
 
@@ -79,6 +80,7 @@ export default function Widget() {
   const [compact, setCompact] = useState(() => load(COMPACT_KEY, false));
   const [graph, setGraph] = useState(() => load(GRAPH_KEY, false));
   const [folded, setFolded] = useState<Provider[]>(() => load(FOLDED_KEY, []));
+  const [foldedLimits, setFoldedLimits] = useState<Provider[]>(() => load(FOLDED_LIMITS_KEY, []));
   const [failed, setFailed] = useState<{ id: string; error: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const pending = data?.approvals.length ?? 0;
@@ -200,6 +202,11 @@ export default function Widget() {
     setFolded(next);
     store(FOLDED_KEY, next);
   };
+  const toggleLimits = (p: Provider) => {
+    const next = foldedLimits.includes(p) ? foldedLimits.filter((x) => x !== p) : [...foldedLimits, p];
+    setFoldedLimits(next);
+    store(FOLDED_LIMITS_KEY, next);
+  };
   // A row click goes to where the session lives (its project in VS Code), not to the dashboard.
   const reveal = (id: string) => {
     setFailed(null);
@@ -285,17 +292,22 @@ export default function Widget() {
                     {g.today && <span className="wv-gtoday" title="Today">{g.today}</span>}
                   </button>
                   {open && g.limits.length > 0 && (
-                    <div className="wv-limits" aria-label={`${g.label} plan usage`}>
-                      {g.limits.map((l) => (
-                        <div key={l.window} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${l.window}${l.estimate ? " (estimate)" : ""}`}>
-                          <span className="wv-limit-head">
-                            <span className="wv-limit-name">{l.window}</span>
-                            <b>{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</b>
-                          </span>
-                          <span className="wv-meter"><i style={{ width: `${Math.max(2, l.used_percent)}%` }} /></span>
-                          {l.resets_at && <span className="wv-limit-reset">resets in {duration(new Date(l.resets_at).getTime() - now)}{l.estimate ? " · est." : ""}</span>}
-                        </div>
-                      ))}
+                    <div className="wv-plan">
+                      <button type="button" className="wv-plan-toggle" aria-label={`${foldedLimits.includes(g.provider) ? "Show" : "Hide"} ${g.label} plan usage`} aria-expanded={!foldedLimits.includes(g.provider)} onClick={() => toggleLimits(g.provider)}>
+                        <ChevronIcon size={12} up={!foldedLimits.includes(g.provider)} /> Plan usage
+                      </button>
+                      {!foldedLimits.includes(g.provider) && <div className="wv-limits" aria-label={`${g.label} plan usage`}>
+                        {g.limits.map((l) => (
+                          <div key={l.window} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${l.window}${l.estimate ? " (estimate)" : ""}`}>
+                            <span className="wv-limit-head">
+                              <span className="wv-limit-name">{l.window}</span>
+                              <b>{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</b>
+                            </span>
+                            <span className="wv-meter"><i style={{ width: `${Math.max(0, Math.min(100, l.used_percent))}%` }} /></span>
+                            {l.resets_at && <span className="wv-limit-reset">resets in {duration(new Date(l.resets_at).getTime() - now)}{l.estimate ? " · est." : ""}</span>}
+                          </div>
+                        ))}
+                      </div>}
                     </div>
                   )}
                   {open && (
@@ -304,27 +316,29 @@ export default function Widget() {
                         <li key={s.id} className={`wv-item wv-${s.state} ${unchecked.has(s.id) ? "wv-new" : ""}`}>
                           <button className="wv-row" onClick={() => reveal(s.id)} title={`${s.title} · open ${s.project || "the project"} in ${s.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}`}>
                             <span className={`wv-state wv-state-${s.state}`} aria-hidden="true" />
-                            <span className="wv-text">
-                              <span className="wv-line">
-                                {s.state === "working" && <span className="wv-flag wv-flag-working">working</span>}
-                                {s.state === "needs_you" && <span className="wv-flag wv-flag-needs">needs you</span>}
-                                {unchecked.has(s.id) && <span className="wv-flag wv-flag-new">new</span>}
-                                <span className="wv-title">{s.title}</span>
-                              </span>
-                              <span className="wv-sub">
-                                <span className="wv-project" title="Repository"><FolderIcon size={12} />{s.project || "unknown project"}</span>
-                                {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
-                                <span>{where(s)}</span>
-                                {s.closed && <ClosedChip closed={s.closed} />}
-                                {s.muted && <span>muted</span>}
-                                {twins.has(`${s.project}\n${s.title}`) && <span>started {CLOCK.format(new Date(s.started))}</span>}
-                              </span>
-                              {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
+                            <span className="wv-line">
+                              {s.state === "working" && <span className="wv-flag wv-flag-working">working</span>}
+                              {s.state === "needs_you" && <span className="wv-flag wv-flag-needs">needs you</span>}
+                              {unchecked.has(s.id) && <span className="wv-flag wv-flag-new">new</span>}
+                              <span className="wv-title">{s.title}</span>
                             </span>
                             <span className="wv-end">
-                              <span className="wv-cost">{s.provider === "copilot" ? `${s.requests} req` : money(s.cost)}</span>
-                              {(s.state === "done" || s.state_since) && <span className={`wv-when wv-when-${s.state}`}>{when(s, now)}</span>}
+                              {s.provider === "copilot" ? (
+                                <span className="wv-cost wv-credits" title={creditsHint(s.ai_credits)} aria-label={credits(s.ai_credits)}>{s.ai_credits ? `${creditAmount(s.ai_credits)} cr` : "— cr"}</span>
+                              ) : <span className="wv-cost">{money(s.cost)}</span>}
                             </span>
+                            <span className="wv-sub">
+                              <span className="wv-meta wv-project" title={`Project: ${s.project || "unknown project"}`} aria-label={`Project: ${s.project || "unknown project"}`}><FolderIcon size={14} /><span>{s.project || "unknown project"}</span></span>
+                              {s.model && <span className="wv-meta" title={`Model: ${s.model}`} aria-label={`Model: ${s.model}`}><ChipIcon size={14} /><span>{s.model.replace(/^claude-/, "")}</span></span>}
+                              <span className="wv-meta" title={`Environment: ${where(s)}`} aria-label={`Environment: ${where(s)}`}>{where(s) === "terminal" ? <TerminalIcon size={14} /> : <PinIcon size={14} />}<span>{where(s)}</span></span>
+                              {s.provider === "copilot" && <span className="wv-meta" aria-label={`${s.requests} requests`}>{s.requests} req</span>}
+                              {(s.state === "done" || s.state_since) && <span className={`wv-meta wv-when wv-when-${s.state}`}><ClockIcon size={14} />{when(s, now)}</span>}
+                              {s.closed && <ClosedChip closed={s.closed} />}
+                              {s.muted && <span>muted</span>}
+                              {twins.has(`${s.project}\n${s.title}`) && <span>started {CLOCK.format(new Date(s.started))}</span>}
+                              {s.provider === "copilot" && <span className="wv-when wv-credit-value" title={creditsHint(s.ai_credits)} aria-label={s.ai_credits ? `${creditValue(s.ai_credits)} credit value, not necessarily an additional charge${s.ai_credits.partial ? ", partial" : ""}` : "Credit dollar value unavailable"}>{s.ai_credits ? `${creditValue(s.ai_credits)} ${s.ai_credits.partial ? "partial" : "value"}` : "— USD"}</span>}
+                            </span>
+                            {s.state === "needs_you" && s.message && <span className="w-msg">{s.message}</span>}
                           </button>
                           <div className="w-actions">
                             <MuteControl compact s={s} run={async (f) => rowAction(s.id, f)} />

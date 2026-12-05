@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { focusSession, openSession, searchConversations, sessionHistory, setMarks, type Marks, type SessionRow } from "../api";
-import { duration, money, tokens } from "../format";
+import { credits, creditsHint, creditValue, duration, money, tokens } from "../format";
 import { SearchIcon } from "../components/Icons";
 import { ProviderTag, providerName } from "../components/Agents";
 import { EditPanel, FilesPanel, Highlight, HandoffPanel, ReadPanel } from "../components/SessionPanels";
@@ -49,7 +49,8 @@ function Row({ s, words, snippet, onMarks, onOpen }: { s: SessionRow; words: str
           {error && <p className="reply-error" role="alert">{error}</p>}
         </div>
         <div className="srow-side">
-          <span className="srow-cost">{s.provider === "copilot" ? "—" : money(s.cost)}</span>
+          <span className="srow-cost" title={s.provider === "copilot" ? creditsHint(s.ai_credits) : undefined}>{s.provider === "copilot" ? credits(s.ai_credits) : money(s.cost)}</span>
+          {s.provider === "copilot" && s.ai_credits && <span className="srow-credit-value" title={creditsHint(s.ai_credits)}>{creditValue(s.ai_credits)} credit value{s.ai_credits.partial ? " · partial" : ""}</span>}
           {!s.saved && (
             <button
               className="ghost"
@@ -180,6 +181,7 @@ export function SessionsView({ initialProject = "", initialQuery = "", onOpen }:
         {shown.length} of {rows.length} sessions · {money(shown.reduce((s, r) => s + r.cost, 0))} · last 30 days and saved copies
         {hits && ` · ${hits.size} matched inside conversations`}
       </p>
+      {shown.some((s) => s.provider === "copilot") && <p className="footnote">Copilot credit value is a USD equivalent, not necessarily an extra charge. 1 credit = $0.01; it is not included in the cost total above.</p>}
 
       {shown.length === 0 ? (
         <div className="empty">

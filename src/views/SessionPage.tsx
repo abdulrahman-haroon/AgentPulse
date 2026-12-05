@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { continueSession, focusSession, forkSession, handoff, openSession, sessionHistory, type Dashboard, type SessionRow, type StartAgent } from "../api";
 import { ProviderTag } from "../components/Agents";
-import { ArrowLeftIcon } from "../components/Icons";
 import { EditPanel, FilesPanel, HistoryPanel } from "../components/SessionPanels";
 import { StatusBadge } from "../components/StatusBadge";
-import { duration, money, tokens } from "../format";
+import { credits, creditsHint, creditValue, duration, money, tokens } from "../format";
 
 type Tab = "history" | "summary" | "files" | "notes";
 const AGENTS: [StartAgent, string][] = [["claude", "Claude Code"], ["codex", "Codex"], ["copilot", "Copilot CLI"]];
@@ -22,12 +21,29 @@ export function SessionPage({ id, data, onBack }: { id: string; data: Dashboard 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [copied, setCopied] = useState(false);
+  const summaryRef = useRef<HTMLTextAreaElement>(null);
+  const reviewRequested = useRef(false);
 
   const load = useCallback(() => sessionHistory().then((rows) => setRow(rows.find((r) => r.id === id) ?? null)).catch((e) => setNotice({ ok: false, text: String(e) })), [id]);
   useEffect(() => { load(); }, [load]);
   const writeSummary = useCallback(() => handoff(id).then(setSummary).catch((e) => setNotice({ ok: false, text: String(e) })), [id]);
   useEffect(() => { writeSummary(); }, [writeSummary]);
   useEffect(() => { if (row && (row.provider === "claude" || row.provider === "codex" || row.provider === "copilot")) setAgent(row.provider); }, [row?.provider]);
+  useEffect(() => {
+    if (tab === "summary" && reviewRequested.current && summaryRef.current) {
+      summaryRef.current.focus();
+      reviewRequested.current = false;
+    }
+  }, [tab, summary]);
+
+  const reviewSummary = () => {
+    if (tab === "summary" && summaryRef.current) {
+      summaryRef.current.focus();
+    } else {
+      reviewRequested.current = true;
+      setTab("summary");
+    }
+  };
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -60,8 +76,8 @@ export function SessionPage({ id, data, onBack }: { id: string; data: Dashboard 
 
   return (
     <div className="session-page">
+      <button type="button" className="back-link" onClick={onBack}>← Back</button>
       <header className="card sp-head">
-        <button type="button" className="back-chip" onClick={onBack} aria-label="Back" title="Back"><ArrowLeftIcon size={16} /></button>
         <div className="sp-title">
           <h2>{row.title}</h2>
           <p className="sp-meta">
@@ -72,34 +88,40 @@ export function SessionPage({ id, data, onBack }: { id: string; data: Dashboard 
             <span>{duration(row.active_secs * 1000)} active</span>
             {row.model && <span>{row.model.replace(/^claude-/, "")}</span>}
             <span>{row.requests} requests · {tokens(row.tokens)} tokens</span>
-            {row.provider !== "copilot" && <span>{money(row.cost)}</span>}
+            <span title={row.provider === "copilot" ? creditsHint(row.ai_credits) : undefined}>{row.provider === "copilot" ? credits(row.ai_credits) : money(row.cost)}</span>
+            {row.provider === "copilot" && row.ai_credits && <span title={creditsHint(row.ai_credits)}>{creditValue(row.ai_credits)} credit value{row.ai_credits.partial ? " · partial" : ""}</span>}
           </p>
+          {row.provider === "copilot" && <p className="footnote">Credit value is a USD equivalent, not necessarily an extra charge. 1 credit = $0.01.</p>}
         </div>
       </header>
 
       {notice && <p className={notice.ok ? "callout" : "callout callout-error"} role={notice.ok ? "status" : "alert"}>{notice.text}</p>}
 
-      <section className="card">
-        <h3 className="card-title">Continue this work</h3>
-        {row.requests >= LONG_SESSION && (
-          <p className="sp-hint">This is a long session ({row.requests} requests). Every message in it re-reads everything before it, so a fresh start from a summary usually costs less and stays sharper.</p>
-        )}
-        <div className="sp-options">
-          <div className="sp-option">
-            <strong>Pick up where it stopped</strong>
-            <p className="muted">The same conversation with its full history. Best for a short break or a small follow-up.</p>
-            <button type="button" className="ghost" disabled={busy || row.saved} onClick={() => act(() => (claude ? openSession(id) : focusSession(id)), "Opened.")}>{resumeLabel}</button>
+      <section className="card sp-continue">
+        <div className="sp-continue-head">
+          <div>
+            <h3>Continue this work</h3>
+            <p>Resume the conversation or start a new one from its context.</p>
           </div>
-          {claude && (
-            <div className="sp-option">
-              <strong>Branch from it</strong>
-              <p className="muted">A new session that starts with this one's full history. The original stays exactly as it is, so you can try a different direction.</p>
-              <button type="button" className="ghost" disabled={busy || row.saved} onClick={() => act(() => forkSession(id), "A terminal opened with a branch of this session.")}>Branch in terminal</button>
-            </div>
-          )}
-          <div className="sp-option sp-option-wide">
-            <strong>Start fresh from a summary</strong>
-            <p className="muted">A new session of any agent that begins with the summary below instead of the whole history: smaller context, cheaper, and you can switch agent.</p>
+          <div className="sp-actions">
+            <button type="button" className="ghost" disabled={busy || row.saved} onClick={() => act(() => (claude ? openSession(id) : focusSession(id)), "Opened.")}>{resumeLabel}</button>
+            {claude && <button type="button" className="ghost" disabled={busy || row.saved} onClick={() => act(() => forkSession(id), "A terminal opened with a branch of this session.")}>Branch in terminal</button>}
+          </div>
+        </div>
+        <p className="sp-action-note">
+          {row.saved ? (claude ? "Resume and branch are unavailable for saved-only sessions." : "Opening is unavailable for saved-only sessions.") : claude ? "Resume keeps the same conversation. Branch creates a copy with its full history." : `Open the project in ${row.entrypoint === "visual-studio" ? "Visual Studio" : "VS Code"}.`}
+        </p>
+        <details className="sp-fresh">
+          <summary>
+            <span className="sp-fresh-heading">
+              <strong>Start fresh from a summary</strong>
+              <span>Start a new session with a smaller context, or switch agents.</span>
+            </span>
+            {row.requests >= LONG_SESSION && <span className="sp-recommended">Suggested for long sessions</span>}
+          </summary>
+          <div className="sp-fresh-content">
+            {row.requests >= LONG_SESSION && <p className="sp-fresh-note">This session has {row.requests} requests. Starting from a summary can reduce the context carried forward.</p>}
+            <span className="sp-field-label">Agent for the new session</span>
             <div className="agent-cards" role="radiogroup" aria-label="Agent for the new session">
               {AGENTS.map(([a, name]) => (
                 <label key={a} className={`agent-card ${agent === a ? "agent-card-on" : ""}`}>
@@ -110,11 +132,11 @@ export function SessionPage({ id, data, onBack }: { id: string; data: Dashboard 
             </div>
             <textarea className="sp-next" rows={2} maxLength={2000} value={next} onChange={(e) => setNext(e.target.value)} placeholder="What should the new session do next? (optional)" aria-label="What the new session should do next" />
             <div className="composer-buttons">
-              <button type="button" className="primary" disabled={busy || !summaryReady} onClick={() => act(() => continueSession(id, agent, summary ?? "", next), "A terminal opened with the new session. It reads the summary first.")}>Start new session with this summary</button>
-              <button type="button" className="link-btn" onClick={() => setTab("summary")}>Review or edit the summary</button>
+              <button type="button" className="primary" disabled={busy || !summaryReady} onClick={() => act(() => continueSession(id, agent, summary ?? "", next), "A terminal opened with the new session. It reads the summary first.")}>Start new session</button>
+              <button type="button" className="link-btn" onClick={reviewSummary}>Review or edit the summary</button>
             </div>
           </div>
-        </div>
+        </details>
       </section>
 
       <div className="tabs" role="tablist" aria-label="Session sections">
@@ -130,7 +152,7 @@ export function SessionPage({ id, data, onBack }: { id: string; data: Dashboard 
             <p className="muted">A compact brief of this session: the goal, what was asked recently, how it ended, and your notes. It is what a fresh session starts from. Check it for passwords or keys and edit it freely.</p>
             {summary === null ? <p className="muted">Writing the summary…</p> : (
               <>
-                <textarea className="sp-summary" rows={14} value={summary} onChange={(e) => setSummary(e.target.value)} aria-label="Summary" />
+                <textarea ref={summaryRef} className="sp-summary" rows={14} value={summary} onChange={(e) => setSummary(e.target.value)} aria-label="Summary" />
                 <div className="confirm-actions">
                   <span className="muted">{summary.length.toLocaleString()} characters · about {Math.round(summary.length / 4).toLocaleString()} tokens</span>
                   <button type="button" className="ghost" onClick={() => writeSummary()}>Write it again</button>

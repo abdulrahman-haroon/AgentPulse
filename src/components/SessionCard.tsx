@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { cancelReply, dismissReply, focusSession, markSessionIdle, openSession, sendReply, setMute, stopSession, type PermissionMode, type Reply, type Session } from "../api";
-import { money, since } from "../format";
+import { credits, creditsHint, creditValue, money, since } from "../format";
 import { StatusBadge } from "./StatusBadge";
 import { BellOffIcon, CloseIcon, SpinIcon } from "./Icons";
 import { AgentChip, AgentList, ProviderTag } from "./Agents";
@@ -167,7 +167,8 @@ export function SessionCard({ s, reply, now, onOpen }: { s: Session; reply?: Rep
 
       <div className="live-side">
         <span className="live-cost">
-          <strong>{s.provider === "copilot" ? "—" : money(s.cost)}</strong>
+          <strong title={s.provider === "copilot" ? creditsHint(s.ai_credits) : undefined}>{s.provider === "copilot" ? credits(s.ai_credits) : money(s.cost)}</strong>
+          {s.provider === "copilot" && s.ai_credits && <span className="muted" title={creditsHint(s.ai_credits)}>{creditValue(s.ai_credits)} credit value{s.ai_credits.partial ? " · partial" : ""}</span>}
           <span className="muted">{s.requests} {s.requests === 1 ? "request" : "requests"}</span>
         </span>
         <span className="session-actions">

@@ -95,7 +95,7 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefre
         <section className="card">
           <div className="card-head">
             <h2 className="card-title">Plan usage</h2>
-            <span className="muted small-inline">real figures from the agents; estimates are marked</span>
+            <span className="muted small-inline">Reported usage and local estimates</span>
           </div>
           <LimitBars limits={data.limits} now={now} />
           {data.limits.some((l) => l.provider === "claude" && l.estimate) && (
@@ -129,6 +129,7 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefre
               <div className="live-list">
                 {list.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} onOpen={onOpenSession} />)}
               </div>
+              {p === "copilot" && <p className="footnote">Credit value is the USD equivalent of locally reported AI credits, not necessarily an extra charge. 1 credit = $0.01.</p>}
             </section>
           );
         })

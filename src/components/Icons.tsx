@@ -12,6 +12,9 @@ export const SparkIcon = ({ size = 18 }: P) => svg(size, <path d="M12 3l1.9 5.6L
 export const ChartIcon = ({ size = 18 }: P) => svg(size, <><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></>);
 export const ListIcon = ({ size = 18 }: P) => svg(size, <><path d="M9 6h11" /><path d="M9 12h11" /><path d="M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></>);
 export const FolderIcon = ({ size = 18 }: P) => svg(size, <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);
+export const ChipIcon = ({ size = 14 }: P) => svg(size, <><rect x="6" y="6" width="12" height="12" rx="2" /><rect x="9" y="9" width="6" height="6" rx="1" /><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3" /></>);
+export const TerminalIcon = ({ size = 14 }: P) => svg(size, <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 2.5 2L7 13m5 1h5" /></>);
+export const ClockIcon = ({ size = 14 }: P) => svg(size, <><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></>);
 export const GraphIcon = ({ size = 18 }: P) => svg(size, <><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="10" cy="18" r="2.5" /><path d="M8.4 6.4l7.2 1.2M7 8.3l2.2 7.4M16.4 10l-4.8 6.2" /></>);
 export const SearchIcon = ({ size = 16 }: P) => svg(size, <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>);
 export const PlugIcon = ({ size = 18 }: P) => svg(size, <><path d="M9 7V3" /><path d="M15 7V3" /><path d="M6 7h12v4a6 6 0 0 1-12 0z" /><path d="M12 17v4" /></>);
@@ -21,7 +24,6 @@ export const CheckIcon = ({ size = 14 }: P) => svg(size, <path d="M5 12.5l4.5 4.
 export const InfoIcon = ({ size = 14 }: P) => svg(size, <><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5v.5" /></>);
 export const PrIcon = ({ size = 14 }: P) => svg(size, <><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="M6 8.5v7" /><path d="M18 15.5V9a3 3 0 0 0-3-3h-3" /><path d="M14 3l-2 3 2 3" /></>);
 export const StopIcon = ({ size = 14 }: P) => svg(size, <rect x="6" y="6" width="12" height="12" rx="2" />);
-export const ArrowLeftIcon = ({ size = 14 }: P) => svg(size, <><path d="M19 12H5" /><path d="M11 6l-6 6 6 6" /></>);
 export const AlertIcon = ({ size = 14 }: P) => svg(size, <><path d="M12 8v5" /><path d="M12 16.5v.5" /><circle cx="12" cy="12" r="9" /></>);
 export const SpinIcon = ({ size = 14 }: P) => svg(size, <path d="M12 3a9 9 0 1 0 9 9" />);
 export const MoonIcon = ({ size = 14 }: P) => svg(size, <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />);
