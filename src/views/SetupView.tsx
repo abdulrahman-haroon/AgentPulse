@@ -17,7 +17,7 @@ import { AppearanceCard } from "../components/AppearanceCard";
 const HOW: Record<string, string> = {
   claude: "Hooks + session logs: exact live states, approvals, cost, sub-agents. Status line: your real plan usage (5-hour and weekly limits).",
   codex: "Session logs: live state, cost estimate, and your real plan usage (5-hour and weekly limits).",
-  copilot: "Session logs: live state, Needs you when it asks for permission, finished alerts, tokens, sub-agents, and an estimate of this month's AI credits. No cost estimate: Copilot bills in credits.",
+  copilot: "Session logs: live state, Needs you when it asks for permission, finished alerts, tokens, sub-agents, per-session logged AI credits, and an estimate of this month's AI credits. No cost estimate: Copilot bills in credits.",
 };
 
 const WHAT: Record<string, string> = {
@@ -207,7 +207,7 @@ export function SetupView({ initialTab = "general", status, setStatus, recheck, 
       {tab === "privacy" && <section className="card">
         <h2 className="card-title">Privacy</h2>
         <ul className="plain">
-          <li>Everything stays on this computer. No accounts, servers, or telemetry. Network requests happen only for the update check to GitHub (optional) and phone notifications (off unless you turn them on).</li>
+          <li>No telemetry or network listeners. Network requests are limited to update checks, opt-in phone notifications, and opt-in GitHub activity using your existing GitHub CLI sign-in. Pull request snippets are fetched only when you request a preview.</li>
           <li>Agent logs (Claude Code, Codex, Copilot) are only read. The only file Jharoka ever changes outside its own folder is Claude Code's settings.json, when you click Connect or Disconnect.</li>
           <li>Conversation text is shown only when you read, search or hand off a session. A copy is stored only while Keep history is on, and it leaves this computer only if you turn on "Include how it ended" for phone alerts.</li>
           <li>No network ports are opened; hooks talk to the app through a local file.</li>

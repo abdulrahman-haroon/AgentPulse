@@ -122,6 +122,34 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
     blocking(app, move |state| fetch_github(state, refresh)).await
 }
 
+#[tauri::command]
+async fn github_pull_preview(app: AppHandle, repo: String, number: u64) -> Result<Vec<github::PreviewFile>, String> {
+    blocking(app, move |state| {
+        let all_accounts = {
+            let settings = state.settings.lock().map_err(|e| e.to_string())?;
+            if !settings.github.enabled {
+                return Err("GitHub stats are turned off.".into());
+            }
+            settings.github.all_accounts
+        };
+        let account = {
+            let cached = state.github.lock().map_err(|e| e.to_string())?;
+            let stats = cached.as_ref().map(|(_, stats)| stats).ok_or("Refresh GitHub before previewing changes.")?;
+            github::preview_account(stats, &repo, number)?
+        };
+        let accounts = actions::gh_accounts();
+        let selected = accounts.iter().find(|(name, _)| name.eq_ignore_ascii_case(&account)).ok_or("The account used for this repository is no longer signed in. Refresh GitHub.")?;
+        let token = if selected.1 {
+            None
+        } else if all_accounts {
+            Some(actions::gh_token(&selected.0)?)
+        } else {
+            return Err("Enable all accounts or refresh GitHub to preview this repository.".into());
+        };
+        github::pull_preview(&repo, number, token.as_deref())
+    }).await
+}
+
 /// The GitHub fetch behind the page and the background refresher. While one is running, a page that
 /// asks without insisting gets the last answer at once; otherwise it waits for the running one.
 fn fetch_github(state: &AppState, refresh: bool) -> Result<github::GithubStats, String> {
@@ -1457,6 +1485,7 @@ pub fn run() {
             save_settings,
             calibrate_claude,
             github_stats,
+            github_pull_preview,
             github_connect,
             github_progress,
             background_tasks,

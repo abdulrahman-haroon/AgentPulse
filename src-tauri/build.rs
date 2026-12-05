@@ -15,6 +15,7 @@ fn main() {
         "save_settings",
         "calibrate_claude",
         "github_stats",
+        "github_pull_preview",
         "github_connect",
         "github_progress",
         "background_tasks",

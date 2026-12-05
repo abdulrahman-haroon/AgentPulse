@@ -7,7 +7,7 @@ Date: 2026-11-22
 Agent logs contain source code and conversations.
 
 ## Decision
-No telemetry, accounts or listeners. The network is used only by the updater and the opt-in phone push, from the Rust side.
+No telemetry, Jharoka accounts or listeners. The network is used only for updates, opt-in phone push and opt-in read-only GitHub activity. PR snippets are fetched on request; see ADR-004.
 
 ## Alternatives considered
 A hosted dashboard: rejected because it would receive private code.

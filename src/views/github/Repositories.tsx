@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { SearchIcon } from "../../components/Icons";
 import { duration } from "../../format";
-import { isAi, type Repo as RepoData } from "../../githubStats";
+import { isAi, within, type Repo as RepoData } from "../../githubStats";
 import { Repo, type View } from "./shared";
 
 const STATUS = [["all", "All"], ["with", "With PRs"], ["none", "No PRs"], ["bad", "Unreadable"]] as const;
@@ -37,7 +37,7 @@ export function Repositories({ v, all, onOpen }: { v: View; all: RepoData[]; onO
                 <td>{r.error ? <span className="gh-bad">{r.error}</span> : <>{r.account ?? "default account"}{r.note && <span className="gh-note">{r.note}</span>}</>}</td>
                 <td>{r.error ? "—" : count}</td>
                 <td>{r.error || !count ? "—" : `${Math.round(share)}%`}</td>
-                <td>{r.error ? "—" : r.issues.length}</td>
+                <td>{r.error ? "—" : within(r.issues, v.range, v.now).length}</td>
                 <td>{r.error ? "—" : count ? "in this period" : r.last_pr ? `${duration(v.now - Date.parse(r.last_pr))} ago` : "never"}</td>
               </tr>
             ))}

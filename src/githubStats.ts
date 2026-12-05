@@ -3,12 +3,16 @@ export type Pr = {
   created: string; merged: string | null; closed: string | null; additions: number; deletions: number; files: number; agent: string | null; signal: string | null;
 };
 export type Issue = { number: number; title: string; state: "open" | "closed"; author: string; created: string; closed: string | null };
-export type Repo = { repo: string; project: string; prs: Pr[]; issues: Issue[]; error: string | null; account: string | null; profile: string | null; login: string | null; connect: boolean; last_pr: string | null; note: string | null };
+export type Repo = { repo: string; project: string; prs: Pr[]; issues: Issue[]; error: string | null; account: string | null; profile: string | null; login: string | null; connect: boolean; last_pr: string | null; note: string | null; attribution_incomplete: boolean };
 export type Profile = { alias: string; login: string | null; connected: boolean };
 export type Session = { project: string; started: string; last_active: string; provider: string };
 
 export type Origin = "marked" | "likely" | "human" | "bot";
 export type Classified = Pr & { repo: string; origin: Origin; by: string | null };
+
+export const repoAccount = (repo: Repo, active: string | null) => repo.account ?? (repo.error ? repo.login : active);
+export const filterReposByAccount = (repos: Repo[], active: string | null, account: string | null) =>
+  account === null ? repos : repos.filter((repo) => repoAccount(repo, active)?.toLowerCase() === account.toLowerCase());
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -89,4 +93,11 @@ export function issueStats(issues: Issue[]) {
   return { opened: issues.length, closed: closed.length, open: issues.length - closed.length, daysToClose: median(closed.map((i) => (Date.parse(i.closed!) - Date.parse(i.created)) / 86_400_000)) };
 }
 
-export const within = <T extends { created: string }>(list: T[], days: number, now: number) => list.filter((x) => now - Date.parse(x.created) <= days * 86_400_000);
+export const within = <T extends { created: string }>(list: T[], days: number, now: number) => list.filter((x) => {
+  const age = now - Date.parse(x.created);
+  return age >= 0 && age <= days * 86_400_000;
+});
+
+export function activityByRepo(repos: Repo[], days: number, now: number) {
+  return repos.filter((r) => !r.error).map((r) => ({ repo: r.repo, prs: within(r.prs, days, now).length, issues: within(r.issues, days, now).length }));
+}

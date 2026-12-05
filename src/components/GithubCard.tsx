@@ -11,8 +11,8 @@ export function GithubCard({ github, save }: { github: GithubSettings; save: (g:
         </label>
       </div>
       <p className="muted">
-        Lets the GitHub page run read-only <code>gh</code> queries (pull requests and issues) for the repositories behind your projects, using the sign-in the
-        GitHub CLI already has. Off by default.
+        Lets the GitHub page run read-only <code>gh</code> queries (including PR descriptions and commit messages) for the repositories behind your projects, using the sign-in the
+        GitHub CLI already has. On request, it can also show bounded pull request diffs in the main window. Off by default.
       </p>
       <div className="card-head">
         <h3 className="card-subtitle">Use my other signed-in accounts too</h3>

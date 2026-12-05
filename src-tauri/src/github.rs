@@ -1,5 +1,5 @@
 //! GitHub activity for the projects the user's agents worked in. Read-only and opt-in: the data
-//! comes from the user's own `gh` login (Jharoka never sees a token), through fixed queries on
+//! comes from the user's own `gh` login, through fixed queries on
 //! repositories read from each project's `.git/config`. Pure parsing and classification live
 //! here; `actions.rs` runs the process.
 
@@ -11,6 +11,59 @@ use std::path::Path;
 const MAX_PRS: usize = 100;
 const MAX_ISSUES: usize = 100;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+const PREVIEW_FILES: usize = 30;
+const PREVIEW_CHARS: usize = 4_000;
+
+#[derive(Serialize, Debug)]
+pub struct PreviewFile {
+    pub filename: String,
+    pub status: String,
+    pub additions: u64,
+    pub deletions: u64,
+    pub patch: Option<String>,
+    pub truncated: bool,
+}
+
+pub fn preview_account(stats: &GithubStats, repo: &str, number: u64) -> Result<String, String> {
+    if !valid_repo(repo) || number == 0 {
+        return Err("Invalid pull request.".into());
+    }
+    let found = stats.repos.iter().find(|r| r.repo == repo && r.error.is_none() && r.prs.iter().any(|p| p.number == number)).ok_or("Pull request is not in the current GitHub results. Refresh and try again.")?;
+    found.account.clone().or_else(|| stats.active.clone()).ok_or_else(|| "GitHub account is unknown. Refresh and try again.".into())
+}
+
+pub fn preview_files(json: &str) -> Result<Vec<PreviewFile>, String> {
+    let files: Vec<Value> = serde_json::from_str(json).map_err(|_| "Couldn't read GitHub's file list.".to_string())?;
+    files.iter().take(PREVIEW_FILES).map(|file| {
+        let invalid = || "GitHub returned an invalid file entry.".to_string();
+        let filename = file["filename"].as_str().filter(|s| !s.is_empty()).ok_or_else(invalid)?;
+        let status = file["status"].as_str().filter(|s| !s.is_empty()).ok_or_else(invalid)?;
+        let additions = file["additions"].as_u64().ok_or_else(invalid)?;
+        let deletions = file["deletions"].as_u64().ok_or_else(invalid)?;
+        let patch = match file.get("patch") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(p)) => Some(p.as_str()),
+            _ => return Err(invalid()),
+        };
+        Ok(PreviewFile {
+            filename: if filename.chars().count() > 300 { format!("{}…", filename.chars().take(300).collect::<String>()) } else { filename.to_string() },
+            status: status.chars().take(30).collect(),
+            additions,
+            deletions,
+            patch: patch.map(|p| p.chars().take(PREVIEW_CHARS).collect()),
+            truncated: patch.is_some_and(|p| p.chars().count() > PREVIEW_CHARS),
+        })
+    }).collect()
+}
+
+pub fn pull_preview(repo: &str, number: u64, token: Option<&str>) -> Result<Vec<PreviewFile>, String> {
+    if !valid_repo(repo) || number == 0 {
+        return Err("Invalid pull request.".into());
+    }
+    let endpoint = format!("repos/{repo}/pulls/{number}/files?per_page={PREVIEW_FILES}&page=1");
+    let json = actions::run_gh_as(&["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github+json", &endpoint], token)?;
+    preview_files(&json)
+}
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Pr {
@@ -60,6 +113,8 @@ pub struct RepoStats {
     pub last_pr: Option<String>,
     /// What is known about a repo that came back empty: the account's permission and the last push.
     pub note: Option<String>,
+    /// Commit trailer attribution could not be read, so agent counts may be understated.
+    pub attribution_incomplete: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -306,14 +361,20 @@ fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
     let ask = |token: Option<&str>| {
         let prs = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body"], token)?;
         // Commit trailers are the strongest mark but GitHub caps how many nodes one query may touch, so only the newest PRs are asked for them.
-        let with_commits = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "20", "--search", query, "--json", "number,state,author,createdAt,headRefName,labels,body,commits"], token).map(|t| parse_prs(&t)).unwrap_or_default();
-        let issues = actions::run_gh_as(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"], token).map(|t| parse_issues(&t)).unwrap_or_default();
-        Ok::<_, String>((merge_marks(parse_prs(&prs), &with_commits), issues))
+        let with_commits = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "20", "--search", query, "--json", "number,state,author,createdAt,headRefName,labels,body,commits"], token).and_then(|text| parse_commit_marks(&text));
+        let issues = actions::run_gh_as(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"], token)?;
+        for text in [&prs, &issues] {
+            if !serde_json::from_str::<Value>(text).map_err(|_| "Couldn't read GitHub's response.")?.is_array() {
+                return Err("Couldn't read GitHub's response.".into());
+            }
+        }
+        let incomplete = with_commits.is_err();
+        Ok::<_, String>((merge_marks(parse_prs(&prs), &with_commits.unwrap_or_default()), parse_issues(&issues), incomplete))
     };
     let login = t.alias.as_ref().and_then(|a| ctx.logins.get(a)).cloned().flatten();
     let result = |prs: Vec<Pr>, issues: Vec<Issue>, error: Option<String>, account: Option<String>, connect: bool, note: Option<String>, token: Option<&str>| {
         let last_pr = if prs.is_empty() && error.is_none() { newest_pr(repo, token) } else { None };
-        RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect, last_pr, note }
+        RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect, last_pr, note, attribution_incomplete: false }
     };
     let is = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
 
@@ -334,9 +395,11 @@ fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
     for (name, token) in &candidates {
         if let Ok(note) = probe(repo, *token) {
             return match ask(*token) {
-                Ok((prs, issues)) => {
+                Ok((prs, issues, incomplete)) => {
                     let empty = prs.is_empty();
-                    result(prs, issues, None, token.and(*name).map(String::from), false, empty.then_some(note), *token)
+                    let mut stats = result(prs, issues, None, token.and(*name).map(String::from), false, empty.then_some(note), *token);
+                    stats.attribution_incomplete = incomplete;
+                    stats
                 }
                 Err(e) => result(vec![], vec![], Some(e), None, false, None, *token),
             };
@@ -350,6 +413,13 @@ fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
         None => ("no signed-in account can see it".into(), false),
     };
     result(vec![], vec![], Some(error), None, connect, None, None)
+}
+
+fn parse_commit_marks(text: &str) -> Result<Vec<Pr>, String> {
+    if !serde_json::from_str::<Value>(text).map_err(|_| "Couldn't read GitHub's commit attribution.")?.is_array() {
+        return Err("Couldn't read GitHub's commit attribution.".into());
+    }
+    Ok(parse_prs(text))
 }
 
 /// Adds the agent found through commit trailers to PRs the lighter query could not identify.
@@ -488,6 +558,35 @@ pub fn parse_issues(json: &str) -> Vec<Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_is_bounded_and_requires_a_known_pull_request() {
+        let prs = parse_prs(r#"[{"number":7,"state":"OPEN","createdAt":"2026-06-01T10:00:00Z"}]"#);
+        let stats = GithubStats { active: Some("primary".into()), repos: vec![RepoStats { repo: "example/project".into(), prs, account: Some("other".into()), ..Default::default() }], ..Default::default() };
+        assert_eq!(preview_account(&stats, "example/project", 7).unwrap(), "other");
+        assert!(preview_account(&stats, "example/project", 8).is_err());
+        assert!(preview_account(&stats, "../project", 7).is_err());
+        assert!(preview_account(&GithubStats { repos: vec![RepoStats { repo: "example/project".into(), prs: stats.repos[0].prs.clone(), ..Default::default() }], ..Default::default() }, "example/project", 7).is_err());
+        let json = serde_json::json!([{"filename":"src/a.rs","status":"modified","additions":1,"deletions":0,"patch":"x".repeat(PREVIEW_CHARS + 1)}, {"filename":"image.png","status":"added","additions":0,"deletions":0}]).to_string();
+        let files = preview_files(&json).unwrap();
+        assert_eq!(files[0].patch.as_ref().unwrap().len(), PREVIEW_CHARS);
+        assert!(files[0].truncated);
+        assert!(files[1].patch.is_none());
+        assert!(preview_files("{}").is_err());
+        assert!(preview_files(r#"[{}]"#).is_err());
+        let many = serde_json::json!((0..PREVIEW_FILES + 1).map(|_| serde_json::json!({"filename":"x","status":"modified","additions":0,"deletions":0,"patch":"é".repeat(PREVIEW_CHARS + 1)})).collect::<Vec<_>>()).to_string();
+        let files = preview_files(&many).unwrap();
+        assert_eq!(files.len(), PREVIEW_FILES);
+        assert_eq!(files[0].patch.as_ref().unwrap().chars().count(), PREVIEW_CHARS);
+        assert!(files[0].truncated);
+    }
+
+    #[test]
+    fn invalid_commit_attribution_is_reported() {
+        assert!(parse_commit_marks("[]").is_ok());
+        assert!(parse_commit_marks("{}").is_err());
+        assert!(parse_commit_marks("not json").is_err());
+    }
 
     #[test]
     fn reads_the_origin_remote_in_every_url_shape() {

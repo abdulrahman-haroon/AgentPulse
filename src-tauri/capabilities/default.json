@@ -17,6 +17,7 @@
     "allow-save-settings",
     "allow-calibrate-claude",
     "allow-github-stats",
+    "allow-github-pull-preview",
     "allow-github-connect",
     "allow-github-progress",
     "allow-background-tasks",
