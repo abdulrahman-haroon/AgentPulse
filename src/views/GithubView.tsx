@@ -119,7 +119,14 @@ export function GithubView() {
       )}
       {!stats && !error && <div className="loading"><span className="loading-bar" /><p className="muted">Asking GitHub about your repositories…</p></div>}
       {stats && stats.repos.length === 0 && (
-        <div className="empty"><h3>No GitHub repositories found</h3><p className="muted">Projects need a <code>github.com</code> remote called origin. Open a project that has one and refresh.</p></div>
+        <div className="empty">
+          <h3>No GitHub repositories found</h3>
+          <p className="muted">
+            Looked at {stats.checked} project folder{stats.checked === 1 ? "" : "s"}. A project counts when its git remote <code>origin</code> points at GitHub
+            (github.com, or an SSH alias for it).
+            {stats.unmatched.length > 0 && <> No usable remote in: {stats.unmatched.join(", ")}.</>}
+          </p>
+        </div>
       )}
 
       {stats && stats.repos.length > 0 && (

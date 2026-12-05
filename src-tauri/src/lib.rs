@@ -123,20 +123,27 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
                 return Ok(stats.clone());
             }
         }
-        let repos = {
+        let (repos, checked, unmatched) = {
             let cache = state.cache.lock().map_err(|e| e.to_string())?;
             let mut metas: Vec<_> = cache.meta().into_values().filter(|m| !m.cwd.is_empty()).collect();
             metas.sort_by_key(|m| std::cmp::Reverse(m.last_ts));
             let mut seen = std::collections::HashSet::new();
-            metas
-                .iter()
-                .filter(|m| seen.insert(m.cwd.clone()))
-                .filter_map(|m| github::find_repo(std::path::Path::new(&m.cwd)).map(|r| (r, logs::project_name(&m.cwd))))
-                .collect::<Vec<_>>()
+            let mut repos: Vec<(String, String)> = Vec::new();
+            let mut unmatched: Vec<String> = Vec::new();
+            let mut checked = 0;
+            for m in metas.iter().filter(|m| seen.insert(m.cwd.clone())) {
+                checked += 1;
+                let project = logs::project_name(&m.cwd);
+                match github::find_repo(std::path::Path::new(&m.cwd)) {
+                    Some(r) if !repos.iter().any(|(x, _)| *x == r) => repos.push((r, project)),
+                    Some(_) => {}
+                    None if !unmatched.contains(&project) && unmatched.len() < 12 => unmatched.push(project),
+                    None => {}
+                }
+            }
+            (repos, checked, unmatched)
         };
-        let mut unique = std::collections::HashSet::new();
-        let repos: Vec<_> = repos.into_iter().filter(|(r, _)| unique.insert(r.clone())).collect();
-        let stats = github::fetch(&repos)?;
+        let stats = github::fetch(&repos, checked, unmatched)?;
         *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
         Ok(stats)
     })

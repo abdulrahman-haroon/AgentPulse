@@ -56,6 +56,9 @@ pub struct GithubStats {
     pub repos: Vec<RepoStats>,
     pub since: String,
     pub fetched_at: String,
+    /// Projects whose folder was looked at, and those with no GitHub remote (shown when nothing matches).
+    pub checked: usize,
+    pub unmatched: Vec<String>,
 }
 
 pub fn valid_repo(repo: &str) -> bool {
@@ -67,15 +70,32 @@ pub fn valid_repo(repo: &str) -> bool {
     part(owner) && part(name)
 }
 
+/// A host that can be GitHub: github.com itself, or an SSH alias from the user's ssh config
+/// (a name with no dot, like `personal`). Other websites (gitlab.com, ...) are not.
+fn github_host(host: &str) -> bool {
+    host == "github.com" || host == "ssh.github.com" || (!host.contains('.') && !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+}
+
 fn repo_from_url(url: &str) -> Option<String> {
     let url = url.trim();
-    let rest = url
-        .strip_prefix("https://")
-        .map(|r| r.split_once('@').map_or(r, |(_, h)| h))
-        .and_then(|r| r.strip_prefix("github.com/"))
-        .or_else(|| url.strip_prefix("git@github.com:"))
-        .or_else(|| url.strip_prefix("ssh://git@github.com/"))?;
-    let repo = rest.trim_end_matches('/').trim_end_matches(".git");
+    let (host, path) = if let Some(r) = url.strip_prefix("https://") {
+        let r = r.split_once('@').map_or(r, |(_, h)| h);
+        let (host, path) = r.split_once('/')?;
+        if host != "github.com" {
+            return None;
+        }
+        (host, path)
+    } else if let Some(r) = url.strip_prefix("ssh://") {
+        let (host, path) = r.split_once('@').map_or(r, |(_, h)| h).split_once('/')?;
+        (host, path)
+    } else {
+        let (host, path) = url.split_once('@')?.1.split_once(':')?;
+        (host, path)
+    };
+    if !github_host(host) {
+        return None;
+    }
+    let repo = path.trim_end_matches('/').trim_end_matches(".git");
     valid_repo(repo).then(|| repo.to_string())
 }
 
@@ -108,7 +128,7 @@ const WINDOW_DAYS: i64 = 90;
 const PARALLEL: usize = 6;
 
 /// Pull requests and issues of each repo opened in the last 90 days, fetched a few repos at a time.
-pub fn fetch(repos: &[(String, String)]) -> Result<GithubStats, String> {
+pub fn fetch(repos: &[(String, String)], checked: usize, unmatched: Vec<String>) -> Result<GithubStats, String> {
     if !actions::gh_available() {
         return Err("The GitHub CLI (`gh`) is not installed. Get it from cli.github.com, then run `gh auth login`.".into());
     }
@@ -135,7 +155,7 @@ pub fn fetch(repos: &[(String, String)]) -> Result<GithubStats, String> {
             out.extend(jobs.into_iter().filter_map(|j| j.join().ok()));
         });
     }
-    Ok(GithubStats { repos: out, since, fetched_at: now.to_string() })
+    Ok(GithubStats { repos: out, since, fetched_at: now.to_string(), checked, unmatched })
 }
 
 fn text(v: &Value, key: &str, max: usize) -> String {
@@ -270,7 +290,9 @@ mod tests {
         for url in ["https://github.com/acme/widget.git", "https://github.com/acme/widget", "git@github.com:acme/widget.git", "ssh://git@github.com/acme/widget.git", "https://user@github.com/acme/widget.git/"] {
             assert_eq!(repo_from_config(&cfg(url)).as_deref(), Some("acme/widget"), "{url}");
         }
-        for url in ["https://gitlab.com/acme/widget.git", "https://github.com/acme", "https://github.com/-evil/x", "https://github.com/a/b/c", "file:///c/repo"] {
+        assert_eq!(repo_from_config(&cfg("git@personal:acme/widget.git")).as_deref(), Some("acme/widget"));
+        assert_eq!(repo_from_config(&cfg("ssh://git@work-alias/acme/widget.git")).as_deref(), Some("acme/widget"));
+        for url in ["git@gitlab.com:acme/widget.git", "git@bitbucket.org:acme/widget.git", "https://gitlab.com/acme/widget.git", "https://github.com/acme", "https://github.com/-evil/x", "https://github.com/a/b/c", "file:///c/repo"] {
             assert_eq!(repo_from_config(&cfg(url)), None, "{url}");
         }
         assert_eq!(repo_from_config("[core]\n\tbare = false\n"), None);
