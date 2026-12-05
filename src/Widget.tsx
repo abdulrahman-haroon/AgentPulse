@@ -280,12 +280,14 @@ export default function Widget() {
                   {open && g.limits.length > 0 && (
                     <div className="wv-limits" aria-label={`${g.label} plan usage`}>
                       {g.limits.map((l) => (
-                        <span key={l.window} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${l.window}${l.estimate ? " (estimate)" : ""}`}>
-                          <span className="wv-limit-name">{l.window}</span>
+                        <div key={l.window} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${l.window}${l.estimate ? " (estimate)" : ""}`}>
+                          <span className="wv-limit-head">
+                            <span className="wv-limit-name">{l.window}</span>
+                            <b>{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</b>
+                          </span>
                           <span className="wv-meter"><i style={{ width: `${Math.max(2, l.used_percent)}%` }} /></span>
-                          <b>{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</b>
-                          {l.resets_at && <span className="wv-limit-reset">resets in {duration(new Date(l.resets_at).getTime() - now)}{l.estimate ? " · estimate" : ""}</span>}
-                        </span>
+                          {l.resets_at && <span className="wv-limit-reset">resets in {duration(new Date(l.resets_at).getTime() - now)}{l.estimate ? " · est." : ""}</span>}
+                        </div>
                       ))}
                     </div>
                   )}
