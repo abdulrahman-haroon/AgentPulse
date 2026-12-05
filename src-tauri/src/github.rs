@@ -1,0 +1,316 @@
+//! GitHub activity for the projects the user's agents worked in. Read-only and opt-in: the data
+//! comes from the user's own `gh` login (Jharoka never sees a token), through fixed queries on
+//! repositories read from each project's `.git/config`. Pure parsing and classification live
+//! here; `actions.rs` runs the process.
+
+use crate::actions;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::Path;
+
+const MAX_PRS: usize = 100;
+const MAX_ISSUES: usize = 100;
+const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Pr {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub state: String,
+    pub draft: bool,
+    pub author: String,
+    pub bot: bool,
+    pub head: String,
+    pub created: String,
+    pub merged: Option<String>,
+    pub closed: Option<String>,
+    pub additions: u64,
+    pub deletions: u64,
+    pub files: u64,
+    pub agent: Option<String>,
+    pub signal: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    pub state: String,
+    pub author: String,
+    pub created: String,
+    pub closed: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct RepoStats {
+    pub repo: String,
+    pub project: String,
+    pub prs: Vec<Pr>,
+    pub issues: Vec<Issue>,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct GithubStats {
+    pub repos: Vec<RepoStats>,
+    pub since: String,
+    pub fetched_at: String,
+}
+
+pub fn valid_repo(repo: &str) -> bool {
+    let mut parts = repo.split('/');
+    let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else { return false };
+    let part = |p: &str| {
+        (1..=100).contains(&p.len()) && !p.starts_with(['-', '.']) && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    part(owner) && part(name)
+}
+
+fn repo_from_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = url
+        .strip_prefix("https://")
+        .map(|r| r.split_once('@').map_or(r, |(_, h)| h))
+        .and_then(|r| r.strip_prefix("github.com/"))
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))?;
+    let repo = rest.trim_end_matches('/').trim_end_matches(".git");
+    valid_repo(repo).then(|| repo.to_string())
+}
+
+/// `owner/name` of the `origin` remote in a `.git/config` file's text.
+pub fn repo_from_config(text: &str) -> Option<String> {
+    let mut in_origin = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_origin = line.replace(' ', "") == "[remote\"origin\"]";
+        } else if in_origin {
+            if let Some(v) = line.strip_prefix("url").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+                return repo_from_url(v);
+            }
+        }
+    }
+    None
+}
+
+/// The GitHub repo of the git checkout containing `dir` (looks a few levels up; worktrees skipped).
+pub fn find_repo(dir: &Path) -> Option<String> {
+    dir.ancestors().take(6).find_map(|d| {
+        let config = d.join(".git").join("config");
+        std::fs::metadata(&config).ok().filter(|m| m.is_file() && m.len() <= MAX_CONFIG_BYTES)?;
+        repo_from_config(&std::fs::read_to_string(config).ok()?)
+    })
+}
+
+const MAX_REPOS: usize = 20;
+const WINDOW_DAYS: i64 = 90;
+const PARALLEL: usize = 6;
+
+/// Pull requests and issues of each repo opened in the last 90 days, fetched a few repos at a time.
+pub fn fetch(repos: &[(String, String)]) -> Result<GithubStats, String> {
+    if !actions::gh_available() {
+        return Err("The GitHub CLI (`gh`) is not installed. Get it from cli.github.com, then run `gh auth login`.".into());
+    }
+    actions::run_gh(&["auth", "status", "--hostname", "github.com"]).map_err(|_| "Not signed in to GitHub. Run `gh auth login` in a terminal, then refresh.".to_string())?;
+    let now = jiff::Timestamp::now();
+    let since = now.checked_sub(jiff::SignedDuration::from_hours(WINDOW_DAYS * 24)).map_err(|e| e.to_string())?;
+    let since = since.to_zoned_datetime(jiff::tz::TimeZone::UTC).date().to_string();
+    let query = format!("created:>={since}");
+    let mut out = Vec::new();
+    for batch in repos.iter().filter(|(r, _)| valid_repo(r)).take(MAX_REPOS).collect::<Vec<_>>().chunks(PARALLEL) {
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = batch
+                .iter()
+                .map(|(repo, project)| {
+                    let query = &query;
+                    scope.spawn(move || {
+                        let prs = actions::run_gh(&["pr", "list", "-R", repo, "--state", "all", "--limit", "60", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body,commits"]);
+                        let issues = actions::run_gh(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"]);
+                        let error = prs.as_ref().err().or(issues.as_ref().err()).cloned();
+                        RepoStats { repo: repo.clone(), project: project.clone(), prs: prs.map(|t| parse_prs(&t)).unwrap_or_default(), issues: issues.map(|t| parse_issues(&t)).unwrap_or_default(), error }
+                    })
+                })
+                .collect();
+            out.extend(jobs.into_iter().filter_map(|j| j.join().ok()));
+        });
+    }
+    Ok(GithubStats { repos: out, since, fetched_at: now.to_string() })
+}
+
+fn text(v: &Value, key: &str, max: usize) -> String {
+    v[key].as_str().unwrap_or("").chars().take(max).collect()
+}
+
+fn instant(v: &Value, key: &str) -> Option<String> {
+    v[key].as_str().filter(|s| s.parse::<jiff::Timestamp>().is_ok()).map(String::from)
+}
+
+fn count(v: &Value, key: &str) -> u64 {
+    v[key].as_u64().unwrap_or(0)
+}
+
+fn github_url(url: &str) -> String {
+    if url.starts_with("https://github.com/") && !url.contains(char::is_whitespace) { url.chars().take(300).collect() } else { String::new() }
+}
+
+/// Which agent made a pull request, from marks it leaves: the bot account, the branch it pushed,
+/// the footer or co-author line in the text, a label. `None` means no mark, not "human".
+pub fn detect_agent(author: &str, head: &str, body: &str, labels: &[String], commits: &str) -> Option<(&'static str, &'static str)> {
+    let author = author.to_ascii_lowercase();
+    let head = head.to_ascii_lowercase();
+    if author == "copilot" || author.contains("copilot-swe-agent") {
+        return Some(("copilot", "author"));
+    }
+    for agent in ["claude", "codex", "copilot"] {
+        if head.starts_with(&format!("{agent}/")) {
+            return Some((agent, "branch"));
+        }
+    }
+    let body = body.to_ascii_lowercase();
+    if body.contains("generated with [claude code]") || body.contains("generated with claude code") {
+        return Some(("claude", "footer"));
+    }
+    let commits = commits.to_ascii_lowercase();
+    if commits.contains("noreply@anthropic.com") || commits.contains("co-authored-by: claude") {
+        return Some(("claude", "co-author"));
+    }
+    if commits.contains("co-authored-by: copilot") || commits.contains("copilot@github.com") {
+        return Some(("copilot", "co-author"));
+    }
+    if commits.contains("co-authored-by: codex") || commits.contains("co-authored-by: chatgpt") {
+        return Some(("codex", "co-author"));
+    }
+    for agent in ["claude", "codex", "copilot"] {
+        if labels.iter().any(|l| l.to_ascii_lowercase() == agent) {
+            return Some((agent, "label"));
+        }
+    }
+    None
+}
+
+fn label_names(v: &Value) -> Vec<String> {
+    v["labels"].as_array().map(|a| a.iter().filter_map(|l| l["name"].as_str()).take(20).map(String::from).collect()).unwrap_or_default()
+}
+
+fn commit_text(v: &Value) -> String {
+    let mut out = String::new();
+    for c in v["commits"].as_array().into_iter().flatten().take(60) {
+        out.push_str(c["messageBody"].as_str().unwrap_or(""));
+        out.push('\n');
+        for a in c["authors"].as_array().into_iter().flatten().take(5) {
+            out.push_str(a["email"].as_str().unwrap_or(""));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+pub fn parse_prs(json: &str) -> Vec<Pr> {
+    let Ok(Value::Array(list)) = serde_json::from_str::<Value>(json) else { return vec![] };
+    list.iter()
+        .take(MAX_PRS)
+        .filter_map(|v| {
+            let number = v["number"].as_u64()?;
+            let created = instant(v, "createdAt")?;
+            let author = text(&v["author"], "login", 80);
+            let head = text(v, "headRefName", 100);
+            let found = detect_agent(&author, &head, v["body"].as_str().unwrap_or(""), &label_names(v), &commit_text(v));
+            let state = match v["state"].as_str()? {
+                "MERGED" => "merged",
+                "CLOSED" => "closed",
+                _ => "open",
+            };
+            Some(Pr {
+                number,
+                title: text(v, "title", 140),
+                url: github_url(v["url"].as_str().unwrap_or("")),
+                state: state.into(),
+                draft: v["isDraft"].as_bool().unwrap_or(false),
+                bot: v["author"]["is_bot"].as_bool().unwrap_or(false),
+                author,
+                head,
+                created,
+                merged: instant(v, "mergedAt"),
+                closed: instant(v, "closedAt"),
+                additions: count(v, "additions"),
+                deletions: count(v, "deletions"),
+                files: count(v, "changedFiles"),
+                agent: found.map(|f| f.0.into()),
+                signal: found.map(|f| f.1.into()),
+            })
+        })
+        .collect()
+}
+
+pub fn parse_issues(json: &str) -> Vec<Issue> {
+    let Ok(Value::Array(list)) = serde_json::from_str::<Value>(json) else { return vec![] };
+    list.iter()
+        .take(MAX_ISSUES)
+        .filter_map(|v| {
+            Some(Issue {
+                number: v["number"].as_u64()?,
+                title: text(v, "title", 140),
+                state: if v["state"].as_str()? == "CLOSED" { "closed" } else { "open" }.into(),
+                author: text(&v["author"], "login", 80),
+                created: instant(v, "createdAt")?,
+                closed: instant(v, "closedAt"),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_origin_remote_in_every_url_shape() {
+        let cfg = |url: &str| format!("[core]\n\turl = https://example.com/no/no\n[remote \"upstream\"]\n\turl = git@github.com:up/stream.git\n[remote \"origin\"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
+        for url in ["https://github.com/acme/widget.git", "https://github.com/acme/widget", "git@github.com:acme/widget.git", "ssh://git@github.com/acme/widget.git", "https://user@github.com/acme/widget.git/"] {
+            assert_eq!(repo_from_config(&cfg(url)).as_deref(), Some("acme/widget"), "{url}");
+        }
+        for url in ["https://gitlab.com/acme/widget.git", "https://github.com/acme", "https://github.com/-evil/x", "https://github.com/a/b/c", "file:///c/repo"] {
+            assert_eq!(repo_from_config(&cfg(url)), None, "{url}");
+        }
+        assert_eq!(repo_from_config("[core]\n\tbare = false\n"), None);
+    }
+
+    #[test]
+    fn repo_names_cannot_smuggle_flags_or_paths() {
+        assert!(valid_repo("a-b/c_d.e"));
+        for bad in ["", "a", "a/b/c", "-a/b", "a/-b", "a/..", "a b/c", "a/b;rm", "../x", "a/b\n"] {
+            assert!(!valid_repo(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn marks_identify_the_agent_and_absence_means_unknown() {
+        let none: [String; 0] = [];
+        assert_eq!(detect_agent("Copilot", "x", "", &none, ""), Some(("copilot", "author")));
+        assert_eq!(detect_agent("me", "claude/fix-it", "", &none, ""), Some(("claude", "branch")));
+        assert_eq!(detect_agent("me", "x", "🤖 Generated with [Claude Code](https://claude.com/claude-code)", &none, ""), Some(("claude", "footer")));
+        assert_eq!(detect_agent("me", "x", "", &none, "Co-Authored-By: Claude <noreply@anthropic.com>"), Some(("claude", "co-author")));
+        assert_eq!(detect_agent("me", "x", "", &["Codex".to_string()], ""), Some(("codex", "label")));
+        assert_eq!(detect_agent("me", "feature/login", "plain", &none, "fix typo"), None);
+    }
+
+    #[test]
+    fn parses_gh_output_and_tolerates_junk() {
+        let json = r#"[
+          {"number":7,"title":"Add login","url":"https://github.com/a/b/pull/7","state":"MERGED","isDraft":false,"author":{"login":"me","is_bot":false},
+           "headRefName":"feat/x","createdAt":"2026-06-01T10:00:00Z","mergedAt":"2026-06-01T12:30:00Z","closedAt":"2026-06-01T12:30:00Z",
+           "additions":40,"deletions":5,"changedFiles":3,"labels":[],"body":"","commits":[{"messageBody":"Co-Authored-By: Claude <noreply@anthropic.com>","authors":[{"email":"me@x.dev"}]}]},
+          {"number":8,"state":"OPEN","createdAt":"not a date"},
+          {"title":"no number"}
+        ]"#;
+        let prs = parse_prs(json);
+        assert_eq!(prs.len(), 1);
+        assert_eq!((prs[0].state.as_str(), prs[0].agent.as_deref(), prs[0].signal.as_deref(), prs[0].additions), ("merged", Some("claude"), Some("co-author"), 40));
+        assert!(parse_prs("nope").is_empty() && parse_prs("{}").is_empty());
+        let evil = r#"[{"number":1,"state":"OPEN","createdAt":"2026-06-01T10:00:00Z","url":"javascript:alert(1)"}]"#;
+        assert_eq!(parse_prs(evil)[0].url, "");
+        let issues = parse_issues(r#"[{"number":3,"title":"Bug","state":"CLOSED","author":{"login":"u"},"createdAt":"2026-06-01T10:00:00Z","closedAt":"2026-06-02T10:00:00Z"},{"state":"OPEN"}]"#);
+        assert_eq!((issues.len(), issues[0].state.as_str()), (1, "closed"));
+    }
+}

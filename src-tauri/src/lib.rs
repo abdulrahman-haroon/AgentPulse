@@ -4,6 +4,7 @@ mod blueprint;
 mod codex;
 mod copilot;
 mod events;
+mod github;
 mod hooks;
 mod library;
 mod limits;
@@ -46,6 +47,7 @@ struct AppState {
     /// Claude Code's plan-limit numbers, saved by the status-line wrapper.
     claude_limits_path: PathBuf,
     settings: Mutex<settings::Settings>,
+    github: Mutex<Option<(std::time::Instant, github::GithubStats)>>,
     settings_path: PathBuf,
     approvals: events::Approvals,
     /// Where answers to permission prompts are dropped for the waiting hook script.
@@ -104,6 +106,41 @@ fn save_settings(state: TauriState<'_, AppState>, settings: settings::Settings) 
     settings::save(&state.settings_path, &settings)?;
     *state.settings.lock().map_err(|e| e.to_string())? = settings.clone();
     Ok(settings)
+}
+
+const GITHUB_FRESH: Duration = Duration::from_secs(600);
+
+/// Pull requests and issues of the repos behind the user's projects, via their own `gh` login.
+/// Off until the user turns it on; cached for ten minutes so a refresh storm can't hammer GitHub.
+#[tauri::command]
+async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubStats, String> {
+    blocking(app, move |state| {
+        if !state.settings.lock().map_err(|e| e.to_string())?.github.enabled {
+            return Err("GitHub stats are turned off.".into());
+        }
+        if let Some((at, stats)) = state.github.lock().map_err(|e| e.to_string())?.as_ref() {
+            if !refresh && at.elapsed() < GITHUB_FRESH {
+                return Ok(stats.clone());
+            }
+        }
+        let repos = {
+            let cache = state.cache.lock().map_err(|e| e.to_string())?;
+            let mut metas: Vec<_> = cache.meta().into_values().filter(|m| !m.cwd.is_empty()).collect();
+            metas.sort_by_key(|m| std::cmp::Reverse(m.last_ts));
+            let mut seen = std::collections::HashSet::new();
+            metas
+                .iter()
+                .filter(|m| seen.insert(m.cwd.clone()))
+                .filter_map(|m| github::find_repo(std::path::Path::new(&m.cwd)).map(|r| (r, logs::project_name(&m.cwd))))
+                .collect::<Vec<_>>()
+        };
+        let mut unique = std::collections::HashSet::new();
+        let repos: Vec<_> = repos.into_iter().filter(|(r, _)| unique.insert(r.clone())).collect();
+        let stats = github::fetch(&repos)?;
+        *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
+        Ok(stats)
+    })
+    .await
 }
 
 /// Turns what Claude's own usage screen shows right now into dollar budgets, so the estimate for
@@ -1229,6 +1266,7 @@ pub fn run() {
             get_settings,
             save_settings,
             calibrate_claude,
+            github_stats,
             test_push,
             test_sound,
             set_sound,
@@ -1294,6 +1332,7 @@ pub fn run() {
                 script_path,
                 claude_limits_path: data.join("claude-limits.json"),
                 settings: Mutex::new(settings::load(&data.join("settings.json"))),
+                github: Mutex::new(None),
                 settings_path: data.join("settings.json"),
                 approvals: approvals.clone(),
                 decisions_dir: data.join("decisions"),

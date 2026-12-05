@@ -115,6 +115,13 @@ impl LimitSettings {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
+pub struct GithubSettings {
+    /// Off by default: turning it on lets Jharoka run read-only `gh` queries for your projects' repos.
+    pub enabled: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct HistorySettings {
     /// Off by default: it keeps a second copy of conversation text, in AgentPulse's own folder.
     pub keep: bool,
@@ -179,6 +186,7 @@ pub struct Settings {
     pub approvals: ApprovalSettings,
     pub sound: SoundSettings,
     pub limits: LimitSettings,
+    pub github: GithubSettings,
 }
 
 pub fn validate_push(p: &PushSettings) -> Result<(), String> {

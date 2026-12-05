@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
-import { ChartIcon, CheckIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon, PlusIcon } from "./components/Icons";
+import { ChartIcon, CheckIcon, PrIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon, PlusIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
 import { GraphView } from "./views/GraphView";
+import { GithubView } from "./views/GithubView";
 import { PageSkeleton } from "./components/Skeleton";
 import { LiveView } from "./views/LiveView";
 import { InsightsView } from "./views/InsightsView";
@@ -22,6 +23,7 @@ const PAGES = [
   { id: "projects", group: "Build", label: "Projects", icon: <FolderIcon />, subtitle: "Every agent's work, grouped by project" },
   { id: "graph", group: "Build", label: "Graph", icon: <GraphIcon />, subtitle: "Projects, sessions and sub-agents, connected" },
   { id: "insights", group: "Analyze", label: "Insights", icon: <SparkIcon />, subtitle: "What today is costing, and where it goes" },
+  { id: "github", group: "Analyze", label: "GitHub", icon: <PrIcon />, subtitle: "Pull requests and issues, and how many your agents made" },
   { id: "history", group: "Analyze", label: "History", icon: <ChartIcon />, subtitle: "Trends, projects and your working hours" },
   { id: "setup", group: "System", label: "Settings", icon: <SlidersIcon />, subtitle: "Agents, hooks, alerts and startup" },
   { id: "updates", group: "System", label: "Updates", icon: <RefreshIcon />, subtitle: "Your version of Jharoka and new releases" },
@@ -154,6 +156,8 @@ export default function Dashboard() {
           />
         ) : page === "start" ? (
           <StartView />
+        ) : page === "github" ? (
+          <GithubView />
         ) : page === "recap" ? (
           <RecapView />
         ) : page === "projects" ? (

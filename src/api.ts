@@ -243,7 +243,8 @@ export type AlertSettings = {
   quiet_to: string;
   quiet_allow_needs_you: boolean;
 };
-export type Settings = { alerts: AlertSettings; push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings; history: HistorySettings };
+export type GithubSettings = { enabled: boolean };
+export type Settings = { github: GithubSettings; alerts: AlertSettings; push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings; history: HistorySettings };
 export const decidePermission = (requestId: string, allow: boolean, reason: string) =>
   invoke("decide_permission", { requestId, allow, reason });
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -288,3 +289,6 @@ export const mapProject = (project: string, agent: StartAgent) => invoke<string>
 
 export const calibrateClaude = (fiveHourPercent: number | null, weeklyPercent: number | null, weeklyResets: string | null) =>
   invoke<Settings>("calibrate_claude", { fiveHourPercent, weeklyPercent, weeklyResets });
+
+export type GithubStats = { repos: import("./githubStats").Repo[]; since: string; fetched_at: string };
+export const githubStats = (refresh: boolean) => invoke<GithubStats>("github_stats", { refresh });

@@ -341,6 +341,62 @@ impl StartAgent {
     }
 }
 
+const GH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(40);
+const GH_MAX_OUTPUT: u64 = 8 * 1024 * 1024;
+
+pub fn gh_available() -> bool {
+    find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).is_some()
+}
+
+/// Runs the GitHub CLI with fixed arguments: no shell, no user text, output and time capped.
+/// Auth is whatever the user already signed in with; Jharoka never reads the token.
+pub fn run_gh(args: &[&str]) -> Result<String, String> {
+    let exe = find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).ok_or("The GitHub CLI (`gh`) is not installed.")?;
+    let mut cmd = command(&exe);
+    cmd.args(args)
+        .current_dir(std::env::temp_dir())
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("GH_PAGER", "cat")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    flags(&mut cmd, CREATE_NO_WINDOW);
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output")?;
+    let mut err = child.stderr.take().ok_or("no output")?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = (&mut out).take(GH_MAX_OUTPUT).read_to_string(&mut buf);
+        buf
+    });
+    let stderr = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = (&mut err).take(8 * 1024).read_to_string(&mut buf);
+        buf
+    });
+    let deadline = std::time::Instant::now() + GH_TIMEOUT;
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("GitHub did not answer in time.".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    };
+    let stdout = reader.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    if status.success() {
+        Ok(stdout)
+    } else {
+        Err(stderr.lines().next().unwrap_or("gh failed").chars().take(200).collect())
+    }
+}
+
 pub fn agent_available(agent: StartAgent) -> Result<PathBuf, String> {
     find_on_path(agent.names()).ok_or_else(|| format!("Couldn't find the `{}` command on PATH. Use Copy prompt instead.", agent.names()[0].trim_end_matches(".exe").trim_end_matches(".cmd")))
 }

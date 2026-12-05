@@ -10,6 +10,7 @@ import { SoundCard } from "../components/SoundCard";
 import { AlertsCard } from "../components/AlertsCard";
 import { PlanLimitsCard } from "../components/PlanLimitsCard";
 import { ProviderTag } from "../components/Agents";
+import { GithubCard } from "../components/GithubCard";
 import { HistoryCard } from "../components/HistoryCard";
 import { AppearanceCard } from "../components/AppearanceCard";
 
@@ -200,6 +201,7 @@ export function SetupView({ initialTab = "general", status, setStatus, recheck, 
       {settings && tab === "limits" && (
         <PlanLimitsCard limits={settings.limits} save={(limits) => savePart({ limits })} statusLineReady={!!status?.installed.includes("StatusLine")} />
       )}
+      {settings && tab === "privacy" && <GithubCard github={settings.github} save={(github) => savePart({ github })} />}
       {settings && tab === "privacy" && <HistoryCard history={settings.history} save={(history) => savePart({ history })} />}
 
       {tab === "privacy" && <section className="card">
