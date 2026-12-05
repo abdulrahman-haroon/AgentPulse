@@ -25,7 +25,7 @@ export function LimitBars({ limits, now, bare = false }: { limits: PlanLimit[]; 
             <div className="limit-row">
               <span>
                 {bare ? l.window : `${providerName(l.provider)} · ${l.window}`}
-                {l.estimate && <span className="limit-estimate" title="Estimated from this computer's logs and the plan you picked in Settings"> · estimate</span>}
+                {l.estimate && <span className="limit-estimate" title="Estimated from this computer's logs, not reported by the agent"> · estimate</span>}
               </span>
               <span className="limit-value">{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</span>
             </div>

@@ -62,6 +62,66 @@ pub fn claude(snapshot: &str, now: Timestamp) -> Vec<PlanLimit> {
     out
 }
 
+const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
+const MIN_BLOCKS: usize = 3;
+const MIN_HISTORY_DAYS: i64 = 14;
+
+/// Claude usage measured against the user's own busiest period, for sessions that never reach the
+/// status line (the VS Code extension). Anthropic publishes no token budget, so 100 % means "as much
+/// as you have ever used in one 5-hour block / one week on this computer": always an estimate, and
+/// left out until there is enough history to compare against.
+pub fn claude_estimate<'a>(requests: impl Iterator<Item = &'a Request>, now: Timestamp) -> Vec<PlanLimit> {
+    let now = now.as_second();
+    let mut spend: Vec<(i64, f64)> = requests.filter(|r| r.provider == Provider::Claude).filter_map(|r| Some((r.ts.as_second(), r.cost?))).collect();
+    spend.sort_by_key(|(t, _)| *t);
+    let Some(&(first, _)) = spend.first() else { return vec![] };
+    let mut out = Vec::new();
+
+    let mut blocks: Vec<(i64, f64)> = Vec::new();
+    let mut last = i64::MIN;
+    for &(t, cost) in &spend {
+        match blocks.last_mut() {
+            Some((start, total)) if t < *start + 5 * HOUR && t - last < 5 * HOUR => *total += cost,
+            _ => blocks.push((t - t.rem_euclid(HOUR), cost)),
+        }
+        last = t;
+    }
+    let busiest = blocks.iter().map(|b| b.1).fold(0.0, f64::max);
+    if let Some(&(start, used)) = blocks.last().filter(|b| b.0 + 5 * HOUR > now) {
+        if blocks.len() >= MIN_BLOCKS && busiest > 0.0 {
+            out.push(estimate_limit("5-hour", used, busiest, start + 5 * HOUR));
+        }
+    }
+
+    if now - first >= MIN_HISTORY_DAYS * DAY {
+        let day = |t: i64| t.div_euclid(DAY);
+        let mut per_day = std::collections::BTreeMap::<i64, f64>::new();
+        for &(t, cost) in &spend {
+            *per_day.entry(day(t)).or_default() += cost;
+        }
+        let week = |end: i64| per_day.range(end - 6..=end).map(|(_, c)| c).sum::<f64>();
+        let busiest = per_day.keys().map(|&d| week(d)).fold(0.0, f64::max);
+        let used = week(day(now));
+        if busiest > 0.0 {
+            out.push(estimate_limit("Weekly", used, busiest, (day(now) + 1) * DAY));
+        }
+    }
+    out
+}
+
+fn estimate_limit(window: &str, used: f64, busiest: f64, resets: i64) -> PlanLimit {
+    PlanLimit {
+        provider: Provider::Claude,
+        window: window.into(),
+        used_percent: (used / busiest * 100.0).clamp(0.0, 100.0),
+        resets_at: Timestamp::from_second(resets).ok().map(|t| t.to_string()),
+        detail: Some(format!("${} of your busiest ${}", thousands(used), thousands(busiest))),
+        as_of: None,
+        estimate: true,
+    }
+}
+
 /// Copilot's monthly AI credits (reset 00:00 UTC on the 1st) used so far vs. the plan allowance.
 pub fn copilot<'a>(requests: impl Iterator<Item = &'a Request>, allowance: u64, now: Timestamp) -> Option<PlanLimit> {
     if allowance == 0 {
@@ -167,5 +227,24 @@ mod tests {
         assert_eq!(l.resets_at.as_deref(), Some("2026-07-01T00:00:00Z"));
         assert!(l.estimate);
         assert!(copilot(reqs.iter(), 0, ts("2026-06-15T12:00:00Z")).is_none());
+    }
+
+    #[test]
+    fn claude_estimate_compares_with_your_busiest_block() {
+        let req = |at: &str, cost| Request { provider: Provider::Claude, key: None, ts: ts(at), session: "s".into(), project: "p".into(), model: "m".into(), tokens: 0, output: 0, cost: Some(cost), cache_saved: 0.0, ai_credits: 0.0 };
+        let reqs = [
+            req("2026-05-01T08:10:00Z", 40.0),
+            req("2026-05-20T09:00:00Z", 10.0),
+            req("2026-06-14T09:30:00Z", 5.0),
+            req("2026-06-14T10:40:00Z", 5.0),
+        ];
+        let l = claude_estimate(reqs.iter(), ts("2026-06-14T11:00:00Z"));
+        let five = l.iter().find(|l| l.window == "5-hour").unwrap();
+        assert_eq!((five.used_percent, five.estimate), (25.0, true));
+        assert_eq!(five.resets_at.as_deref(), Some("2026-06-14T14:00:00Z"));
+        assert!(l.iter().any(|l| l.window == "Weekly" && l.used_percent == 25.0));
+        assert!(claude_estimate(reqs.iter(), ts("2026-06-15T00:00:00Z")).iter().all(|l| l.window != "5-hour"));
+        assert!(claude_estimate(reqs[..2].iter(), ts("2026-05-20T10:00:00Z")).iter().all(|l| l.window != "5-hour"));
+        assert!(claude_estimate(reqs[..2].iter(), ts("2026-05-10T10:00:00Z")).is_empty());
     }
 }

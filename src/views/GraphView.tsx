@@ -16,11 +16,12 @@ export function GraphView({ data, onSession, onProject }: { data: Dashboard | nu
 
   return (
     <div className="graph-view">
-      <div className="graph-filter" role="group" aria-label="Show">
-        <button type="button" className={`chip-btn ${focus === null ? "chip-btn-on" : ""}`} aria-pressed={focus === null} onClick={() => setFocus(null)}>All projects</button>
-        {projects.map((p) => (
-          <button key={p} type="button" className={`chip-btn ${focus === p ? "chip-btn-on" : ""}`} aria-pressed={focus === p} onClick={() => setFocus(p)}>{p}</button>
-        ))}
+      <div className="graph-bar">
+        <select className="mute" aria-label="Project" value={focus ?? ""} onChange={(e) => setFocus(e.target.value || null)}>
+          <option value="">All projects</option>
+          {projects.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <span className="muted">{focus ? `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}` : `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}`}. Scroll to zoom, drag to move, click a node to open it.</span>
       </div>
       <div className="graph-page card">
         <Graph

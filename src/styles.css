@@ -408,12 +408,13 @@ button:disabled { opacity: 0.5; cursor: default; filter: none; }
 .graph { position: relative; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .graph svg { display: block; width: 100%; flex: 1; min-height: 0; cursor: grab; touch-action: none; user-select: none; background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 22px 22px; }
 .graph svg:active { cursor: grabbing; }
+.graph svg { opacity: 0; }
+.graph-ready svg { opacity: 1; transition: opacity 0.6s ease; }
+.g-node { transition: opacity 0.25s ease; }
+.g-link { transition: opacity 0.25s ease, stroke 0.25s ease; }
 .graph-page { height: calc(100vh - 210px); min-height: 360px; padding: 0; overflow: hidden; }
 .graph-view { display: flex; flex-direction: column; gap: 14px; }
-.graph-filter { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip-btn { padding: 5px 13px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card); font-size: 13px; font-weight: 550; color: var(--ink-2); }
-.chip-btn:hover { background: var(--card-3); }
-.chip-btn-on, .chip-btn-on:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); font-weight: 650; }
+.graph-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; }
 .graph-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--card); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
 .graph-tools button { min-width: 30px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font-weight: 650; }
 .graph-tools button:hover { background: var(--card-3); color: var(--ink); }
@@ -754,6 +755,8 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 .session-actions .w-chips { max-width: none; flex-wrap: nowrap; }
 .attention-text { flex: 1; min-width: 0; }
 .attention-text strong { color: var(--ink); }
+.live-counts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.live-count { display: inline-flex; align-items: center; gap: 6px; }
 .live-sub { display: flex; align-items: center; gap: 8px; margin: 4px 0 -2px 2px; font-size: 12px; font-weight: 650; color: var(--muted); letter-spacing: 0.02em; }
 @media (max-width: 1000px) { .live-row { grid-template-columns: 1fr; } .live-side { justify-self: stretch; justify-content: space-between; } }
 

@@ -34,7 +34,7 @@ export function PlanLimitsCard({ limits: l, save, statusLineReady }: Props) {
       <ul className="plain">
         <li>
           <strong>Claude Code</strong>: your real 5-hour and weekly usage (and spend limit, if your plan has one),
-          as Claude Code reports it to its status line. Pro and Max plans only; it updates whenever a session replies.{" "}
+          as Claude Code reports it to its status line (terminal sessions, Pro and Max plans). The VS Code extension never reports it, so there Jharoka shows an <em>estimate</em>: your spend in the current 5-hour block and week compared with your busiest ones on this computer, once there are a few weeks of history.{" "}
           {statusLineReady ? <span className="muted">Connected.</span> : <span>Needs the <code>StatusLine</code> step: click <strong>Connect hooks…</strong> or <strong>Repair connection…</strong> above.</span>}
         </li>
         <li><strong>Codex</strong>: your real 5-hour and weekly usage from its own logs. Nothing to set up.</li>

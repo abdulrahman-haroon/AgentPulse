@@ -47,6 +47,12 @@ function build(sessions: GraphSession[]) {
   return { nodes: [...nodes.values()], links };
 }
 
+function fitScale(points: Map<string, Point>, size: { w: number; h: number }) {
+  const placed = [...points.values()];
+  const reach = (axis: "x" | "y") => Math.max(60, ...placed.map((p) => Math.abs(p[axis]) + 40));
+  return Math.min(1.6, size.w / 2 / reach("x"), size.h / 2 / reach("y"));
+}
+
 type Props = {
   sessions: GraphSession[];
   onSession: (id: string) => void;
@@ -60,10 +66,14 @@ export function Graph({ sessions, onSession, onProject }: Props) {
   const [, draw] = useReducer((n: number) => n + 1, 0);
   const box = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 600, h: 400 });
+  const [ready, setReady] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   // null = fit everything; set once the user zooms or pans.
   const [view, setView] = useState<{ x: number; y: number; k: number } | null>(null);
   const drag = useRef<{ id: string | null; x: number; y: number; moved: boolean } | null>(null);
+  const fitK = useRef<number | null>(null);
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
   const graph = useRef({ nodes, links });
   graph.current = { nodes, links };
 
@@ -78,17 +88,31 @@ export function Graph({ sessions, onSession, onProject }: Props) {
       const spread = near ? 25 : 12 * Math.sqrt(i + 1);
       next.set(n.id, points.current.get(n.id) ?? { x: (near?.x ?? 0) + spread * Math.cos(angle), y: (near?.y ?? 0) + spread * Math.sin(angle), vx: 0, vy: 0 });
     });
+    const fresh = points.current.size === 0;
     points.current = next;
-    alpha.current = Math.max(alpha.current, 0.7);
+    if (fresh) {
+      let a = 1;
+      for (let i = 0; i < Math.min(300, 60000 / Math.max(1, next.size)); i++, a *= 0.98) step(next, graph.current.links, a);
+      alpha.current = 0.02;
+      fitK.current = null;
+    } else {
+      alpha.current = Math.max(alpha.current, 0.25);
+    }
     draw();
   }, [key]);
 
   useEffect(() => {
     let frame = 0;
     const tick = () => {
+      const target = fitScale(points.current, sizeRef.current);
+      const eased = fitK.current === null ? target : fitK.current + (target - fitK.current) * 0.08;
+      const moved = fitK.current === null || Math.abs(eased - fitK.current) > 0.0005;
+      fitK.current = eased;
       if (alpha.current > 0.01) {
         step(points.current, graph.current.links, alpha.current, drag.current?.id ?? undefined);
-        alpha.current *= 0.98;
+        alpha.current *= 0.985;
+        draw();
+      } else if (moved) {
         draw();
       }
       frame = requestAnimationFrame(tick);
@@ -99,14 +123,15 @@ export function Graph({ sessions, onSession, onProject }: Props) {
 
   useEffect(() => {
     const el = box.current!;
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth || 1, h: el.clientHeight || 1 }));
+    const ro = new ResizeObserver(() => {
+      setSize({ w: el.clientWidth || 1, h: el.clientHeight || 1 });
+      setReady(true);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const placed = [...points.current.values()];
-  const reach = (axis: "x" | "y") => Math.max(60, ...placed.map((p) => Math.abs(p[axis]) + 30));
-  const fit = { x: 0, y: 0, k: Math.min(2, size.w / 2 / reach("x"), size.h / 2 / reach("y")) };
+  const fit = { x: 0, y: 0, k: fitK.current ?? fitScale(points.current, size) };
   const v = view ?? fit;
   const current = useRef(v);
   current.current = v;
@@ -166,7 +191,7 @@ export function Graph({ sessions, onSession, onProject }: Props) {
   const names = v.k >= 1.4 || nodes.length <= 14;
 
   return (
-    <div className="graph">
+    <div className={`graph ${ready ? "graph-ready" : ""}`}>
       <svg ref={box} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (drag.current = null)} role="group" aria-label="Graph of projects, sessions and sub-agents">
         <g transform={`translate(${size.w / 2 + v.x} ${size.h / 2 + v.y}) scale(${v.k})`}>
           {links.map(([from, to]) => {

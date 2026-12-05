@@ -5,16 +5,12 @@ import { money } from "../format";
 import { SessionCard } from "../components/SessionCard";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { LimitBars } from "../components/Charts";
-import { ProviderTag } from "../components/Agents";
+import { ProviderTag, providerName } from "../components/Agents";
 import { AgentsIcon, AlertIcon, PulseIcon, SpinIcon, SparkIcon } from "../components/Icons";
 
 const ORDER = ["claude", "copilot", "codex"] as const;
-const GROUPS = [
-  { id: "needs", label: "Needs you", hint: "Asked a question or waiting for permission", states: ["needs_you"], dot: "needs_you" },
-  { id: "done", label: "Finished", hint: "Replied and waiting for your next message", states: ["done"], dot: "done" },
-  { id: "working", label: "Working", hint: "In the middle of a task", states: ["working"], dot: "working" },
-  { id: "idle", label: "Idle", hint: "Quiet for a while", states: ["idle"], dot: "idle" },
-] as const;
+const RANK: Record<string, number> = { needs_you: 0, working: 1, done: 2, idle: 3 };
+const STATE_WORD: Record<string, string> = { needs_you: "needs you", working: "working", done: "finished", idle: "idle" };
 
 function Kpi({ label, value, note, tone, icon }: { label: string; value: React.ReactNode; note?: React.ReactNode; tone?: string; icon: React.ReactNode }) {
   return (
@@ -51,7 +47,6 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { dat
   };
   const noteNeeded = data.sessions.some((s) => s.provider === "claude") && !data.limits.some((l) => l.provider === "claude") && (!statusLineOn || !limitHidden);
   const claudeNote = noteNeeded ? <ClaudeLimitNote data={data} statusLineOn={statusLineOn} onSettings={onSettings} onHide={hideLimit} /> : null;
-  const providers = new Set(data.sessions.map((s) => s.provider)).size;
   const titleOf = (id: string) => data.sessions.find((s) => s.id === id)?.title ?? "another session";
   return (
     <>
@@ -99,7 +94,7 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { dat
         <section className="card">
           <div className="card-head">
             <h2 className="card-title">Plan usage</h2>
-            <span className="muted small-inline">from the agents themselves; Copilot is an estimate</span>
+            <span className="muted small-inline">real figures from the agents; estimates are marked</span>
           </div>
           <LimitBars limits={data.limits} now={now} />
         </section>
@@ -111,26 +106,24 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings }: { dat
           <p className="muted">Start Claude Code, Codex or Copilot CLI in any project and it shows up here.</p>
         </div>
       ) : (
-        GROUPS.map((g) => {
-          const list = data.sessions.filter((s) => (g.states as readonly string[]).includes(s.state));
+        ORDER.map((p) => {
+          const list = data.sessions
+            .filter((s) => s.provider === p)
+            .sort((x, y) => RANK[x.state] - RANK[y.state] || new Date(y.last_active).getTime() - new Date(x.last_active).getTime());
           if (list.length === 0) return null;
+          const counts = Object.keys(RANK)
+            .map((st) => [st, list.filter((s) => s.state === st).length] as const)
+            .filter(([, n]) => n > 0);
           return (
-            <section key={g.id} className={`live-group live-group-${g.id}`} aria-label={g.label}>
+            <section key={p} className="live-group" aria-label={providerName(p)}>
               <header className="live-group-head">
-                <span className={`dot dot-${g.dot}`} aria-hidden="true" />
-                <h2>{g.label}</h2>
-                <span className="muted">{list.length}</span>
-                <span className="live-group-hint">{g.hint}</span>
+                <ProviderTag provider={p} />
+                <span className="live-counts">
+                  {counts.map(([st, n]) => <span key={st} className={`live-count live-count-${st}`}><span className={`dot dot-${st}`} aria-hidden="true" />{n} {STATE_WORD[st]}</span>)}
+                </span>
               </header>
               <div className="live-list">
-                {ORDER.flatMap((p) => {
-                  const rows = list.filter((s) => s.provider === p);
-                  if (rows.length === 0) return [];
-                  return [
-                    providers > 1 && <div key={`h-${p}`} className="live-sub"><ProviderTag provider={p} /><span>{rows.length}</span></div>,
-                    ...rows.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />),
-                  ];
-                })}
+                {list.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
               </div>
             </section>
           );
