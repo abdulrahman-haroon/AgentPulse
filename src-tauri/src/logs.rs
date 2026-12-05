@@ -425,6 +425,32 @@ fn update_subagent(d: &mut FileData, path: &Path, id: String, parent: String, mo
     a.model = one_line(&m.model, 64);
 }
 
+/// Below this much unread log data a refresh stays on one thread.
+const PARALLEL_BYTES: u64 = 4 * 1024 * 1024;
+
+fn ingest_file(f: &Found, entry: &mut CachedFile, now: Timestamp) {
+    if f.len != entry.offset {
+        if f.provider == Provider::Copilot && f.path.components().any(|c| c.as_os_str() == VS_COPILOT_DIR) {
+            crate::copilot::mark_visual_studio(&mut entry.data, &file_session(&f.path));
+        }
+        if let Ok(off) = tail(&f.path, entry.offset, &mut entry.data, &file_session(&f.path), f.provider) {
+            entry.offset = off;
+        }
+    }
+    // Codex/Copilot log many events we skip (tool runs); the file's write time says the
+    // session is still active. Their files hold one session each.
+    if f.provider != Provider::Claude {
+        for m in entry.data.meta.values_mut() {
+            m.last_ts = Some(m.last_ts.map_or(f.modified, |t| t.max(f.modified)));
+        }
+    }
+    if f.provider == Provider::Claude {
+        if let Some((id, parent)) = claude_subagent(&f.path) {
+            update_subagent(&mut entry.data, &f.path, id, parent, f.modified, now);
+        }
+    }
+}
+
 impl LogCache {
     /// Picks up new and grown files modified since `since`; forgets files that disappeared.
     pub fn refresh(&mut self, roots: &[(PathBuf, Provider)], since: SystemTime) {
@@ -441,27 +467,22 @@ impl LogCache {
             if f.len < entry.offset {
                 *entry = CachedFile { offset: 0, data: FileData::default() }; // rewritten: start over
             }
-            if f.len != entry.offset {
-                if f.provider == Provider::Copilot && f.path.components().any(|c| c.as_os_str() == VS_COPILOT_DIR) {
-                    crate::copilot::mark_visual_studio(&mut entry.data, &file_session(&f.path));
-                }
-                if let Ok(off) = tail(&f.path, entry.offset, &mut entry.data, &file_session(&f.path), f.provider) {
-                    entry.offset = off;
-                }
-            }
-            // Codex/Copilot log many events we skip (tool runs); the file's write time says the
-            // session is still active. Their files hold one session each.
-            if f.provider != Provider::Claude {
-                for m in entry.data.meta.values_mut() {
-                    m.last_ts = Some(m.last_ts.map_or(f.modified, |t| t.max(f.modified)));
-                }
-            }
-            if f.provider == Provider::Claude {
-                if let Some((id, parent)) = claude_subagent(&f.path) {
-                    update_subagent(&mut entry.data, &f.path, id, parent, f.modified, now);
-                }
-            }
         }
+        let by_path: HashMap<&Path, &Found> = found.iter().map(|f| (f.path.as_path(), f)).collect();
+        let mut work: Vec<(&Found, &mut CachedFile)> = self.files.iter_mut().filter_map(|(p, e)| by_path.get(p.as_path()).map(|f| (*f, e))).collect();
+        let pending: u64 = work.iter().map(|(f, e)| f.len.saturating_sub(e.offset)).sum();
+        // A cold start reads gigabytes; spread the files over the cores. Steady state is a few KB.
+        let threads = if pending > PARALLEL_BYTES { std::thread::available_parallelism().map_or(1, |n| n.get()).min(8) } else { 1 };
+        let chunk = work.len().div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            for part in work.chunks_mut(chunk) {
+                scope.spawn(move || {
+                    for (f, entry) in part.iter_mut() {
+                        ingest_file(f, entry, now);
+                    }
+                });
+            }
+        });
     }
 
     pub fn requests(&self) -> impl Iterator<Item = &Request> {
@@ -765,5 +786,16 @@ pub mod tests {
         let off2 = tail(&p, off, &mut d, "s", Provider::Claude).unwrap();
         assert_eq!(off2, off); // partial line not consumed
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "reads the real agent logs on this machine; run with --ignored --nocapture"]
+    fn cold_refresh_time() {
+        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap();
+        let since = SystemTime::now() - std::time::Duration::from_secs(31 * 86_400);
+        let started = std::time::Instant::now();
+        let mut cache = LogCache::default();
+        cache.refresh(&roots(&home), since);
+        eprintln!("cold refresh: {:?}, {} requests", started.elapsed(), cache.requests().count());
     }
 }

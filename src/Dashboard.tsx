@@ -5,6 +5,7 @@ import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
 import { GraphView } from "./views/GraphView";
+import { PageSkeleton } from "./components/Skeleton";
 import { LiveView } from "./views/LiveView";
 import { InsightsView } from "./views/InsightsView";
 import { HistoryView } from "./views/HistoryView";
@@ -158,10 +159,7 @@ export default function Dashboard() {
         ) : page === "projects" ? (
           <ProjectsView data={data} selected={openProject} onSelect={setOpenProject} />
         ) : !data ? (
-          <div className="loading">
-            <span className="loading-bar" />
-            <p className="muted">Reading your agent history… the first load can take a few seconds.</p>
-          </div>
+          <PageSkeleton />
         ) : page === "live" ? (
           <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} onRefresh={reload} />
         ) : page === "insights" ? (
