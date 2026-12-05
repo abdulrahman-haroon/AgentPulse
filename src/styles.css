@@ -839,6 +839,9 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 @media (prefers-reduced-motion: reduce) { .sk, .skeleton-dot { animation: none; } }
 @media (max-width: 900px) { .skeleton-kpis { grid-template-columns: repeat(2, 1fr); } }
 .card-subtitle { font-size: 14px; font-weight: 650; margin-top: 6px; }
+.gh { display: flex; flex-direction: column; gap: 18px; }
+.gh-profile { flex: none; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 650; background: var(--card-3); color: var(--ink-2); }
+.gh-fix { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--card-2); border: 1px solid var(--border); }
 .gh .muted, .gh .stat-note, .gh .footnote { color: var(--ink-2); }
 .gh .stat-note, .gh .footnote { font-size: 13px; }
 .gh .stat-label { font-size: 12.5px; color: var(--ink-2); }
@@ -884,7 +887,8 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 .gh-week-label { font-size: 10.5px; white-space: nowrap; }
 .gh-repos { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .gh-repos li { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(60px, 1fr) auto; align-items: center; gap: 12px; font-size: 13px; }
-.gh-repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.gh-repo-name { display: flex; align-items: center; min-width: 0; font-weight: 600; }
+.gh-repo-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .gh-repo-num { white-space: nowrap; font-size: 12px; }
 .gh-state-merged { background: var(--agents-soft); color: var(--agents); }
 .gh-state-open { background: var(--done-soft); color: var(--done); }

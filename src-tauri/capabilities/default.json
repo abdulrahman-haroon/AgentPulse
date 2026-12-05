@@ -17,6 +17,7 @@
     "allow-save-settings",
     "allow-calibrate-claude",
     "allow-github-stats",
+    "allow-github-connect",
     "allow-test-push",
     "allow-test-sound",
     "allow-decide-permission",

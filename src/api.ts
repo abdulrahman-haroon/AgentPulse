@@ -292,3 +292,4 @@ export const calibrateClaude = (fiveHourPercent: number | null, weeklyPercent: n
 
 export type GithubStats = { repos: import("./githubStats").Repo[]; since: string; fetched_at: string; checked: number; unmatched: string[] };
 export const githubStats = (refresh: boolean) => invoke<GithubStats>("github_stats", { refresh });
+export const githubConnect = () => invoke("github_connect");

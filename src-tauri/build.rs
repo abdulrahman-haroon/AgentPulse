@@ -15,6 +15,7 @@ fn main() {
         "save_settings",
         "calibrate_claude",
         "github_stats",
+        "github_connect",
         "test_push",
         "test_sound",
         "set_sound",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getSettings, githubStats, saveSettings, type GithubStats } from "../api";
+import { getSettings, githubConnect, githubStats, saveSettings, type GithubStats } from "../api";
 import { byAgent, classify, cohort, isAi, issueStats, weekly, within, type Classified } from "../githubStats";
 import { useSessionRows } from "../useSessionRows";
 import { ProviderTag } from "../components/Agents";
@@ -27,9 +27,14 @@ function why(p: Classified) {
   }
 }
 
-function Repo({ name }: { name: string }) {
+function Repo({ name, profile }: { name: string; profile?: string | null }) {
   const [owner, repo] = name.split("/");
-  return <span className="gh-repo-name" title={name}><span className="gh-owner">{owner}/</span>{repo}</span>;
+  return (
+    <span className="gh-repo-name" title={name}>
+      <span className="gh-repo-text"><span className="gh-owner">{owner}/</span>{repo}</span>
+      {profile && <span className="gh-profile" title="The SSH profile this project is cloned through">{profile}</span>}
+    </span>
+  );
 }
 
 function Consent({ onEnable, busy }: { onEnable: () => void; busy: boolean }) {
@@ -128,7 +133,9 @@ export function GithubView() {
   const weeks = weekly(prs, range === 30 ? 5 : 13, now);
   const peak = Math.max(1, ...weeks.map((w) => w.ai + w.human + w.bot));
   const agents = byAgent(prs);
+  const [connectedFor, setConnectedFor] = useState<string | null>(null);
   const failed = repos.filter((r) => r.error);
+  const accountsToConnect = [...new Set(failed.filter((f) => f.connect && f.login).map((f) => f.login as string))].map((login) => [login, failed.filter((f) => f.login === login)] as const);
   const readable = repos.filter((r) => !r.error);
   const count = (r: { repo: string }) => prs.filter((p) => p.repo === r.repo).length;
   const active = readable.filter((r) => count(r) > 0).sort((a, b) => count(b) - count(a));
@@ -140,7 +147,7 @@ export function GithubView() {
   return (
     <div className="gh">
       <div className="projects-bar">
-        <SearchSelect label="Repository" allLabel="All repositories" options={(stats?.repos ?? []).map((r) => r.repo)} value={repo} onChange={setRepo} />
+        <SearchSelect label="Repository" allLabel="All repositories" options={(stats?.repos ?? []).filter((r) => !r.error).map((r) => r.repo)} value={repo} onChange={setRepo} />
         <div className="filters" role="group" aria-label="Time range">
           {RANGES.map((r) => <button key={r} className={`seg ${range === r ? "seg-on" : ""}`} aria-pressed={range === r} onClick={() => setRange(r)}>Last {r} days</button>)}
         </div>
@@ -229,7 +236,7 @@ export function GithubView() {
                     const share = (list.filter(isAi).length / list.length) * 100;
                     return (
                       <li key={r.repo}>
-                        <Repo name={r.repo} />
+                        <Repo name={r.repo} profile={r.profile} />
                         <span className="gh-track"><span className="gh-fill gh-fill-ai" style={{ width: `${share}%` }} /></span>
                         <span className="gh-repo-num"><strong>{list.length}</strong> PR{list.length === 1 ? "" : "s"} · {Math.round(share)}% agents</span>
                       </li>
@@ -252,7 +259,7 @@ export function GithubView() {
                           <span className={`gh-sure gh-sure-${p.origin}`}>{p.origin === "marked" ? "Confirmed" : "Likely"}</span>
                           <span>{why(p)}</span>
                         </span>
-                        <span className="gh-pr-meta"><Repo name={p.repo} /><span>{since(p.created)} ago</span><span className="gh-add">+{p.additions}</span><span className="gh-del">−{p.deletions}</span></span>
+                        <span className="gh-pr-meta"><Repo name={p.repo} profile={repos.find((r) => r.repo === p.repo)?.profile} /><span>{since(p.created)} ago</span><span className="gh-add">+{p.additions}</span><span className="gh-del">−{p.deletions}</span></span>
                       </div>
                       <span className={`badge gh-state-${p.state}`}>{p.state}</span>
                     </li>
@@ -264,21 +271,28 @@ export function GithubView() {
 
           {failed.length > 0 && (
             <section className="card gh-failed">
-              <h2 className="card-title">{failed.length} {failed.length === 1 ? "repository" : "repositories"} I couldn't read</h2>
-              {failed.some((f) => f.error?.startsWith("not visible")) && (
-                <p>
-                  {allAccounts
-                    ? <>None of the GitHub accounts signed in to the GitHub CLI can see these. Sign in with the account that owns them: run <code>gh auth login</code> in a terminal (the CLI keeps several accounts), then press Refresh.</>
-                    : <>The account the GitHub CLI is using right now can't see these, usually because they belong to another GitHub account of yours.</>}
-                </p>
-              )}
-              {!allAccounts && failed.some((f) => f.error?.startsWith("not visible")) && (
-                <div className="composer-buttons">
-                  <button type="button" className="primary" disabled={loading} onClick={useAllAccounts}>Also use my other signed-in accounts</button>
-                  <span className="muted">Each account is used only to read pull requests and issues. Its sign-in stays with the GitHub CLI.</span>
+              <h2 className="card-title">{failed.length} {failed.length === 1 ? "repository" : "repositories"} I couldn't read yet</h2>
+              {!allAccounts && (
+                <div className="gh-fix">
+                  <p>The GitHub account the CLI is using can't see these. They are probably cloned through another SSH profile of yours (like <code>personal</code>, <code>work</code>), which is another GitHub account.</p>
+                  <div className="composer-buttons">
+                    <button type="button" className="primary" disabled={loading} onClick={useAllAccounts}>Use all my signed-in accounts</button>
+                    <span className="muted">Jharoka asks SSH which GitHub user each profile is, then reads with that account.</span>
+                  </div>
                 </div>
               )}
-              <ul className="gh-failed-list">{failed.map((f) => <li key={f.repo}><Repo name={f.repo} /><span className="muted">{f.error}</span></li>)}</ul>
+              {allAccounts && accountsToConnect.map(([login, list]) => (
+                <div key={login} className="gh-fix">
+                  <p>
+                    <strong>{[...new Set(list.map((r) => r.profile).filter(Boolean))].join(", ") || "A profile"}</strong> signs in to GitHub as <strong>{login}</strong>, which the GitHub CLI doesn't have yet.
+                    {connectedFor === login && <> A terminal window opened: pick “Login with a web browser”, approve while signed in to GitHub as <strong>{login}</strong>, then press Refresh.</>}
+                  </p>
+                  <div className="composer-buttons">
+                    <button type="button" className="primary" onClick={() => { setConnectedFor(login); githubConnect().catch((e) => setError(String(e))); }}>Connect {login}</button>
+                  </div>
+                </div>
+              ))}
+              <ul className="gh-failed-list">{failed.map((f) => <li key={f.repo}><Repo name={f.repo} profile={f.profile} /><span className="muted">{f.error}</span></li>)}</ul>
             </section>
           )}
 

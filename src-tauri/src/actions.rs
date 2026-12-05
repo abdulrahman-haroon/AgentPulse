@@ -391,9 +391,10 @@ pub fn gh_token(user: &str) -> Result<String, String> {
     if (20..=255).contains(&t.len()) && t.chars().all(|c| c.is_ascii_graphic()) { Ok(t.to_string()) } else { Err("No token for that account.".into()) }
 }
 
-pub fn run_gh_as(args: &[&str], token: Option<&str>) -> Result<String, String> {
-    let exe = find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).ok_or("The GitHub CLI (`gh`) is not installed.")?;
-    let mut cmd = command(&exe);
+/// Runs a short read-only helper (`gh`, `ssh`) with no shell and no stdin; output and time capped.
+/// Returns whether it exited 0, its stdout and its stderr.
+fn capture(exe: &Path, args: &[&str], token: Option<&str>, timeout: std::time::Duration) -> Result<(bool, String, String), String> {
+    let mut cmd = command(exe);
     cmd.args(args)
         .current_dir(std::env::temp_dir())
         .env("GH_PROMPT_DISABLED", "1")
@@ -415,12 +416,12 @@ pub fn run_gh_as(args: &[&str], token: Option<&str>) -> Result<String, String> {
         let _ = (&mut out).take(GH_MAX_OUTPUT).read_to_string(&mut buf);
         buf
     });
-    let stderr = std::thread::spawn(move || {
+    let errors = std::thread::spawn(move || {
         let mut buf = String::new();
         let _ = (&mut err).take(8 * 1024).read_to_string(&mut buf);
         buf
     });
-    let deadline = std::time::Instant::now() + GH_TIMEOUT;
+    let deadline = std::time::Instant::now() + timeout;
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
             break s;
@@ -428,17 +429,53 @@ pub fn run_gh_as(args: &[&str], token: Option<&str>) -> Result<String, String> {
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("GitHub did not answer in time.".into());
+            return Err("No answer in time.".into());
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     };
-    let stdout = reader.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-    if status.success() {
+    Ok((status.success(), reader.join().unwrap_or_default(), errors.join().unwrap_or_default()))
+}
+
+pub fn run_gh_as(args: &[&str], token: Option<&str>) -> Result<String, String> {
+    let exe = find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).ok_or("The GitHub CLI (`gh`) is not installed.")?;
+    let (ok, stdout, stderr) = capture(&exe, args, token, GH_TIMEOUT)?;
+    if ok {
         Ok(stdout)
     } else {
         Err(stderr.lines().next().unwrap_or("gh failed").chars().take(200).collect())
     }
+}
+
+/// A host alias from a git remote (`git@personal:...`): letters, digits, `.`, `-`, `_`; never a flag.
+pub fn valid_alias(alias: &str) -> bool {
+    (1..=64).contains(&alias.len()) && !alias.starts_with(['-', '.']) && alias.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// "Hi octocat! You've successfully authenticated..." -> "octocat".
+pub fn parse_ssh_greeting(text: &str) -> Option<String> {
+    let name = text.split_once("Hi ")?.1.split('!').next()?;
+    valid_login(name).then(|| name.to_string())
+}
+
+/// Which GitHub user an SSH host alias (your `personal` / `work` profile in ~/.ssh/config) signs in as,
+/// asked the way GitHub documents for testing a key: `ssh -T git@alias`. Never prompts.
+pub fn ssh_login(alias: &str) -> Option<String> {
+    if !valid_alias(alias) {
+        return None;
+    }
+    let exe = find_on_path(if cfg!(windows) { &["ssh.exe"] } else { &["ssh"] })?;
+    let target = format!("git@{alias}");
+    let (_, stdout, stderr) = capture(&exe, &["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", &target], None, std::time::Duration::from_secs(15)).ok()?;
+    parse_ssh_greeting(&stderr).or_else(|| parse_ssh_greeting(&stdout))
+}
+
+/// Opens a terminal running `gh auth login` so the user can add another GitHub account (the CLI keeps several).
+pub fn gh_login() -> Result<(), String> {
+    let exe = find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).ok_or("The GitHub CLI (`gh`) is not installed.")?;
+    let mut cmd = command(&exe);
+    cmd.args(["auth", "login", "--hostname", "github.com", "--web"]).current_dir(std::env::temp_dir());
+    flags(&mut cmd, CREATE_NEW_CONSOLE).spawn().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub fn agent_available(agent: StartAgent) -> Result<PathBuf, String> {
@@ -703,5 +740,12 @@ mod tests {
         assert_eq!(parse_gh_accounts(text), [("abdul-haroon".to_string(), true), ("N9889_wingh".to_string(), false)]);
         assert!(parse_gh_accounts("You are not logged in").is_empty());
         assert!(!valid_login("a b") && !valid_login("") && !valid_login("a;b") && valid_login("N98_x-y"));
+    }
+
+    #[test]
+    fn ssh_greeting_and_aliases() {
+        assert_eq!(parse_ssh_greeting("Hi dev-abdul-rahman! You've successfully authenticated, but GitHub does not provide shell access.").as_deref(), Some("dev-abdul-rahman"));
+        assert_eq!(parse_ssh_greeting("git@uniti: Permission denied (publickey)."), None);
+        assert!(valid_alias("personal") && valid_alias("work.alias-2") && !valid_alias("-oProxyCommand=x") && !valid_alias("a b") && !valid_alias(""));
     }
 }

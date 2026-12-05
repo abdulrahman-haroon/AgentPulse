@@ -132,14 +132,14 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
             let mut metas: Vec<_> = cache.meta().into_values().filter(|m| !m.cwd.is_empty()).collect();
             metas.sort_by_key(|m| std::cmp::Reverse(m.last_ts));
             let mut seen = std::collections::HashSet::new();
-            let mut repos: Vec<(String, String)> = Vec::new();
+            let mut repos: Vec<github::Target> = Vec::new();
             let mut unmatched: Vec<String> = Vec::new();
             let mut checked = 0;
             for m in metas.iter().filter(|m| seen.insert(m.cwd.clone())) {
                 checked += 1;
                 let project = logs::project_name(&m.cwd);
                 match github::find_repo(std::path::Path::new(&m.cwd)) {
-                    Some(r) if !repos.iter().any(|(x, _)| *x == r) => repos.push((r, project)),
+                    Some(r) if !repos.iter().any(|t| t.repo == r.repo) => repos.push(github::Target { repo: r.repo, project, alias: r.alias }),
                     Some(_) => {}
                     None if !unmatched.contains(&project) && unmatched.len() < 12 => unmatched.push(project),
                     None => {}
@@ -152,6 +152,12 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
         Ok(stats)
     })
     .await
+}
+
+/// Opens a terminal where the user adds another GitHub account to the GitHub CLI.
+#[tauri::command]
+async fn github_connect(app: AppHandle) -> Result<(), String> {
+    blocking(app, move |_| actions::gh_login()).await
 }
 
 /// Turns what Claude's own usage screen shows right now into dollar budgets, so the estimate for
@@ -1278,6 +1284,7 @@ pub fn run() {
             save_settings,
             calibrate_claude,
             github_stats,
+            github_connect,
             test_push,
             test_sound,
             set_sound,

@@ -51,6 +51,11 @@ pub struct RepoStats {
     pub error: Option<String>,
     /// The signed-in account that could see this repo, when it was not the active one.
     pub account: Option<String>,
+    /// The SSH profile (host alias) the project is cloned through, and the GitHub user that profile signs in as.
+    pub profile: Option<String>,
+    pub login: Option<String>,
+    /// That GitHub user is not signed in to the GitHub CLI: connecting it would fix this repo.
+    pub connect: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -61,6 +66,21 @@ pub struct GithubStats {
     /// Projects whose folder was looked at, and those with no GitHub remote (shown when nothing matches).
     pub checked: usize,
     pub unmatched: Vec<String>,
+}
+
+/// A repository found in a project's git config, and the SSH host alias it is cloned through
+/// (`git@personal:owner/repo` -> `personal`), if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Remote {
+    pub repo: String,
+    pub alias: Option<String>,
+}
+
+/// One repository to read: its name, the project it belongs to and its SSH profile.
+pub struct Target {
+    pub repo: String,
+    pub project: String,
+    pub alias: Option<String>,
 }
 
 pub fn valid_repo(repo: &str) -> bool {
@@ -78,7 +98,7 @@ fn github_host(host: &str) -> bool {
     host == "github.com" || host == "ssh.github.com" || (!host.contains('.') && !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
 }
 
-fn repo_from_url(url: &str) -> Option<String> {
+fn repo_from_url(url: &str) -> Option<Remote> {
     let url = url.trim();
     let (host, path) = if let Some(r) = url.strip_prefix("https://") {
         let r = r.split_once('@').map_or(r, |(_, h)| h);
@@ -98,11 +118,12 @@ fn repo_from_url(url: &str) -> Option<String> {
         return None;
     }
     let repo = path.trim_end_matches('/').trim_end_matches(".git");
-    valid_repo(repo).then(|| repo.to_string())
+    let alias = (host != "github.com" && host != "ssh.github.com").then(|| host.to_string());
+    valid_repo(repo).then(|| Remote { repo: repo.to_string(), alias })
 }
 
 /// `owner/name` of the `origin` remote in a `.git/config` file's text.
-pub fn repo_from_config(text: &str) -> Option<String> {
+pub fn repo_from_config(text: &str) -> Option<Remote> {
     let mut in_origin = false;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
@@ -117,7 +138,7 @@ pub fn repo_from_config(text: &str) -> Option<String> {
 }
 
 /// The GitHub repo of the git checkout containing `dir` (looks a few levels up; worktrees skipped).
-pub fn find_repo(dir: &Path) -> Option<String> {
+pub fn find_repo(dir: &Path) -> Option<Remote> {
     dir.ancestors().take(6).find_map(|d| {
         let config = d.join(".git").join("config");
         std::fs::metadata(&config).ok().filter(|m| m.is_file() && m.len() <= MAX_CONFIG_BYTES)?;
@@ -130,7 +151,7 @@ const WINDOW_DAYS: i64 = 90;
 const PARALLEL: usize = 6;
 
 /// Pull requests and issues of each repo opened in the last 90 days, fetched a few repos at a time.
-pub fn fetch(repos: &[(String, String)], all_accounts: bool, checked: usize, unmatched: Vec<String>) -> Result<GithubStats, String> {
+pub fn fetch(targets: &[Target], all_accounts: bool, checked: usize, unmatched: Vec<String>) -> Result<GithubStats, String> {
     if !actions::gh_available() {
         return Err("The GitHub CLI (`gh`) is not installed. Get it from cli.github.com, then run `gh auth login`.".into());
     }
@@ -138,16 +159,16 @@ pub fn fetch(repos: &[(String, String)], all_accounts: bool, checked: usize, unm
     let now = jiff::Timestamp::now();
     let since = now.checked_sub(jiff::SignedDuration::from_hours(WINDOW_DAYS * 24)).map_err(|e| e.to_string())?;
     let since = since.to_zoned_datetime(jiff::tz::TimeZone::UTC).date().to_string();
+    let ctx = Accounts::load(targets, all_accounts);
     let query = format!("created:>={since}");
-    let others: Vec<(String, String)> = if all_accounts { other_accounts() } else { Vec::new() };
     let mut out = Vec::new();
-    for batch in repos.iter().filter(|(r, _)| valid_repo(r)).take(MAX_REPOS).collect::<Vec<_>>().chunks(PARALLEL) {
+    for batch in targets.iter().filter(|t| valid_repo(&t.repo)).take(MAX_REPOS).collect::<Vec<_>>().chunks(PARALLEL) {
         std::thread::scope(|scope| {
             let jobs: Vec<_> = batch
                 .iter()
-                .map(|(repo, project)| {
-                    let (query, others) = (&query, &others);
-                    scope.spawn(move || query_repo(repo, project, query, others))
+                .map(|t| {
+                    let (query, ctx) = (&query, &ctx);
+                    scope.spawn(move || query_repo(t, query, ctx))
                 })
                 .collect();
             out.extend(jobs.into_iter().filter_map(|j| j.join().ok()));
@@ -156,17 +177,38 @@ pub fn fetch(repos: &[(String, String)], all_accounts: bool, checked: usize, unm
     Ok(GithubStats { repos: out, since, fetched_at: now.to_string(), checked, unmatched })
 }
 
-/// Signed-in accounts other than the active one, with the token each query would use.
-fn other_accounts() -> Vec<(String, String)> {
-    let accounts = actions::gh_accounts();
-    accounts.into_iter().filter(|(_, active)| !active).filter_map(|(a, _)| actions::gh_token(&a).ok().map(|t| (a, t))).collect()
+/// The GitHub CLI's signed-in accounts and which GitHub user each SSH profile belongs to.
+struct Accounts {
+    all_accounts: bool,
+    active: Option<String>,
+    /// Signed-in accounts other than the active one, with the token a query as that account would use.
+    others: Vec<(String, String)>,
+    logins: std::collections::HashMap<String, Option<String>>,
+}
+
+impl Accounts {
+    fn load(targets: &[Target], all_accounts: bool) -> Accounts {
+        if !all_accounts {
+            return Accounts { all_accounts, active: None, others: vec![], logins: Default::default() };
+        }
+        let signed_in = actions::gh_accounts();
+        let active = signed_in.iter().find(|a| a.1).map(|a| a.0.clone());
+        let others = signed_in.into_iter().filter(|(_, is_active)| !is_active).filter_map(|(a, _)| actions::gh_token(&a).ok().map(|t| (a, t))).collect();
+        let aliases: std::collections::BTreeSet<&str> = targets.iter().filter_map(|t| t.alias.as_deref()).collect();
+        let logins = std::thread::scope(|scope| {
+            let jobs: Vec<_> = aliases.iter().map(|a| (a.to_string(), scope.spawn(move || actions::ssh_login(a)))).collect();
+            jobs.into_iter().map(|(a, j)| (a, j.join().ok().flatten())).collect()
+        });
+        Accounts { all_accounts, active, others, logins }
+    }
 }
 
 fn not_visible(error: &str) -> bool {
     error.contains("Could not resolve to a Repository") || error.contains("Not Found") || error.contains("404")
 }
 
-fn query_repo(repo: &str, project: &str, query: &str, others: &[(String, String)]) -> RepoStats {
+fn query_repo(t: &Target, query: &str, ctx: &Accounts) -> RepoStats {
+    let repo = t.repo.as_str();
     let ask = |token: Option<&str>| {
         let prs = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body"], token)?;
         // Commit trailers are the strongest mark but GitHub caps how many nodes one query may touch, so only the newest PRs are asked for them.
@@ -174,20 +216,28 @@ fn query_repo(repo: &str, project: &str, query: &str, others: &[(String, String)
         let issues = actions::run_gh_as(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"], token).map(|t| parse_issues(&t)).unwrap_or_default();
         Ok::<_, String>((merge_marks(parse_prs(&prs), &with_commits), issues))
     };
-    let mut account = None;
-    let mut result = ask(None);
-    if result.as_ref().is_err_and(|e| not_visible(e)) {
-        for (name, token) in others {
-            if let Ok(found) = ask(Some(token)) {
-                result = Ok(found);
-                account = Some(name.clone());
-                break;
-            }
+    let login = t.alias.as_ref().and_then(|a| ctx.logins.get(a)).cloned().flatten();
+    let stats = |prs, issues, error, account, connect| RepoStats { repo: repo.into(), project: t.project.clone(), prs, issues, error, account, profile: t.alias.clone(), login: login.clone(), connect };
+
+    let first = ask(None);
+    let Err(e) = first else {
+        let (prs, issues) = first.unwrap_or_default();
+        return stats(prs, issues, None, None, false);
+    };
+    if !not_visible(&e) || !ctx.all_accounts {
+        return stats(vec![], vec![], Some(if not_visible(&e) { "not visible to the account the GitHub CLI is using".into() } else { e }), None, false);
+    }
+    let mine = |name: &str| login.as_deref().is_none_or(|l| l.eq_ignore_ascii_case(name));
+    for (name, token) in ctx.others.iter().filter(|(n, _)| mine(n)) {
+        if let Ok((prs, issues)) = ask(Some(token)) {
+            return stats(prs, issues, None, Some(name.clone()), false);
         }
     }
-    match result {
-        Ok((prs, issues)) => RepoStats { repo: repo.into(), project: project.into(), prs, issues, error: None, account },
-        Err(e) => RepoStats { repo: repo.into(), project: project.into(), prs: vec![], issues: vec![], error: Some(if not_visible(&e) { "not visible to the accounts GitHub CLI is signed in with".into() } else { e }), account: None },
+    let known = login.as_deref().is_some_and(|l| ctx.active.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(l)) || ctx.others.iter().any(|(n, _)| n.eq_ignore_ascii_case(l)));
+    match &login {
+        Some(l) if !known => stats(vec![], vec![], Some(format!("its SSH profile signs in as {l}, who is not signed in to the GitHub CLI")), None, true),
+        Some(l) => stats(vec![], vec![], Some(format!("{l} has no access to this repository")), None, false),
+        None => stats(vec![], vec![], Some("no signed-in account can see it".into()), None, false),
     }
 }
 
@@ -332,10 +382,12 @@ mod tests {
     fn reads_the_origin_remote_in_every_url_shape() {
         let cfg = |url: &str| format!("[core]\n\turl = https://example.com/no/no\n[remote \"upstream\"]\n\turl = git@github.com:up/stream.git\n[remote \"origin\"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
         for url in ["https://github.com/acme/widget.git", "https://github.com/acme/widget", "git@github.com:acme/widget.git", "ssh://git@github.com/acme/widget.git", "https://user@github.com/acme/widget.git/"] {
-            assert_eq!(repo_from_config(&cfg(url)).as_deref(), Some("acme/widget"), "{url}");
+            assert_eq!(repo_from_config(&cfg(url)).map(|r| r.repo).as_deref(), Some("acme/widget"), "{url}");
         }
-        assert_eq!(repo_from_config(&cfg("git@personal:acme/widget.git")).as_deref(), Some("acme/widget"));
-        assert_eq!(repo_from_config(&cfg("ssh://git@work-alias/acme/widget.git")).as_deref(), Some("acme/widget"));
+        let aliased = repo_from_config(&cfg("git@personal:acme/widget.git")).unwrap();
+        assert_eq!((aliased.repo.as_str(), aliased.alias.as_deref()), ("acme/widget", Some("personal")));
+        assert_eq!(repo_from_config(&cfg("ssh://git@work-alias/acme/widget.git")).unwrap().alias.as_deref(), Some("work-alias"));
+        assert_eq!(repo_from_config(&cfg("git@github.com:acme/widget.git")).unwrap().alias, None);
         for url in ["git@gitlab.com:acme/widget.git", "git@bitbucket.org:acme/widget.git", "https://gitlab.com/acme/widget.git", "https://github.com/acme", "https://github.com/-evil/x", "https://github.com/a/b/c", "file:///c/repo"] {
             assert_eq!(repo_from_config(&cfg(url)), None, "{url}");
         }
