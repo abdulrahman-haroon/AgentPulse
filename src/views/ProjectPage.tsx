@@ -5,6 +5,7 @@ import { BlueprintDiagram } from "../components/BlueprintDiagram";
 import { MapRepo } from "../components/MapRepo";
 import { Graph } from "../components/Graph";
 import { useGraphSessions } from "../useGraphSessions";
+import { ArrowLeftIcon } from "../components/Icons";
 import { Avatar } from "./ProjectsView";
 import { money, since, tokens } from "../format";
 import { ProviderTag } from "../components/Agents";
@@ -49,9 +50,9 @@ export function ProjectPage({ project, data, list, onBack }: { project: string; 
 
   return (
     <div className="project-page">
-      <button type="button" className="back-link" onClick={onBack}>← All projects</button>
       <header className="project-hero card">
         <div className="project-hero-top">
+          <button type="button" className="back-chip" onClick={onBack} aria-label="Back to all projects" title="All projects"><ArrowLeftIcon size={16} /></button>
           <Avatar name={project} size={46} />
           <div className="project-hero-name">
             <h2 className="project-title">{project}</h2>

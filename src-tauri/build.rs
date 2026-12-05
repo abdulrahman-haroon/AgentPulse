@@ -17,6 +17,7 @@ fn main() {
         "github_stats",
         "github_connect",
         "github_progress",
+        "background_tasks",
         "open_github",
         "stop_session",
         "mark_session_idle",

@@ -49,6 +49,8 @@ struct AppState {
     settings: Mutex<settings::Settings>,
     github: Mutex<Option<(std::time::Instant, github::GithubStats)>>,
     github_progress: github::Progress,
+    /// One GitHub fetch at a time: a second caller waits for the first and reuses its answer.
+    github_gate: Mutex<()>,
     /// Sessions the user stopped from here, and when: shown as idle until they do something new.
     stopped: Mutex<HashMap<String, Timestamp>>,
     settings_path: PathBuf,
@@ -117,44 +119,86 @@ const GITHUB_FRESH: Duration = Duration::from_secs(600);
 /// Off until the user turns it on; cached for ten minutes so a refresh storm can't hammer GitHub.
 #[tauri::command]
 async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubStats, String> {
-    blocking(app, move |state| {
-        let all_accounts = {
-            let s = state.settings.lock().map_err(|e| e.to_string())?;
-            if !s.github.enabled {
-                return Err("GitHub stats are turned off.".into());
-            }
-            s.github.all_accounts
-        };
-        if let Some((at, stats)) = state.github.lock().map_err(|e| e.to_string())?.as_ref() {
-            if !refresh && at.elapsed() < GITHUB_FRESH {
-                return Ok(stats.clone());
+    blocking(app, move |state| fetch_github(state, refresh)).await
+}
+
+/// The GitHub fetch behind the page and the background refresher. While one is running, a page that
+/// asks without insisting gets the last answer at once; otherwise it waits for the running one.
+fn fetch_github(state: &AppState, refresh: bool) -> Result<github::GithubStats, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let all_accounts = {
+        let s = state.settings.lock().map_err(|e| e.to_string())?;
+        if !s.github.enabled {
+            return Err("GitHub stats are turned off.".into());
+        }
+        s.github.all_accounts
+    };
+    let cached = |max_age: Duration| state.github.lock().ok().and_then(|g| g.as_ref().filter(|(at, _)| at.elapsed() < max_age).map(|(_, s)| s.clone()));
+    if !refresh {
+        let any = state.github.lock().ok().and_then(|g| g.as_ref().map(|(_, s)| s.clone()));
+        if let Some(stats) = cached(GITHUB_FRESH).or_else(|| any.filter(|_| state.github_progress.running.load(Relaxed))) {
+            return Ok(stats);
+        }
+    }
+    let _gate = state.github_gate.lock().map_err(|e| e.to_string())?;
+    if let Some(stats) = cached(if refresh { Duration::from_secs(5) } else { GITHUB_FRESH }) {
+        return Ok(stats);
+    }
+    let _running = github::Running::start(&state.github_progress);
+    let (repos, checked, unmatched) = {
+        let cache = state.cache.lock().map_err(|e| e.to_string())?;
+        let mut metas: Vec<_> = cache.meta().into_values().filter(|m| !m.cwd.is_empty()).collect();
+        metas.sort_by_key(|m| std::cmp::Reverse(m.last_ts));
+        let mut seen = std::collections::HashSet::new();
+        let mut repos: Vec<github::Target> = Vec::new();
+        let mut unmatched: Vec<String> = Vec::new();
+        let mut checked = 0;
+        for m in metas.iter().filter(|m| seen.insert(m.cwd.clone())) {
+            checked += 1;
+            let project = logs::project_name(&m.cwd);
+            match github::find_repo(std::path::Path::new(&m.cwd)) {
+                Some(r) if !repos.iter().any(|t| t.repo == r.repo) => repos.push(github::Target { repo: r.repo, project, alias: r.alias }),
+                Some(_) => {}
+                None if !unmatched.contains(&project) && unmatched.len() < 12 => unmatched.push(project),
+                None => {}
             }
         }
-        let (repos, checked, unmatched) = {
-            let cache = state.cache.lock().map_err(|e| e.to_string())?;
-            let mut metas: Vec<_> = cache.meta().into_values().filter(|m| !m.cwd.is_empty()).collect();
-            metas.sort_by_key(|m| std::cmp::Reverse(m.last_ts));
-            let mut seen = std::collections::HashSet::new();
-            let mut repos: Vec<github::Target> = Vec::new();
-            let mut unmatched: Vec<String> = Vec::new();
-            let mut checked = 0;
-            for m in metas.iter().filter(|m| seen.insert(m.cwd.clone())) {
-                checked += 1;
-                let project = logs::project_name(&m.cwd);
-                match github::find_repo(std::path::Path::new(&m.cwd)) {
-                    Some(r) if !repos.iter().any(|t| t.repo == r.repo) => repos.push(github::Target { repo: r.repo, project, alias: r.alias }),
-                    Some(_) => {}
-                    None if !unmatched.contains(&project) && unmatched.len() < 12 => unmatched.push(project),
-                    None => {}
-                }
-            }
-            (repos, checked, unmatched)
-        };
-        let stats = github::fetch(&repos, all_accounts, checked, unmatched, &state.github_progress)?;
-        *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
-        Ok(stats)
-    })
-    .await
+        (repos, checked, unmatched)
+    };
+    let stats = github::fetch(&repos, all_accounts, checked, unmatched, &state.github_progress)?;
+    *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
+    Ok(stats)
+}
+
+/// Keeps the GitHub numbers fresh without anyone watching: first a few seconds after start, then every
+/// ten minutes, only while the feature is on.
+fn spawn_github_refresher(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(8));
+        loop {
+            let state = app.state::<AppState>();
+            let _ = fetch_github(&state, true);
+            std::thread::sleep(GITHUB_FRESH);
+        }
+    });
+}
+
+#[derive(serde::Serialize)]
+struct BackgroundTask {
+    id: &'static str,
+    label: String,
+    done: usize,
+    total: usize,
+}
+
+/// What the app is doing out of sight, for the status line.
+#[tauri::command]
+fn background_tasks(state: TauriState<'_, AppState>) -> Vec<BackgroundTask> {
+    let p = state.github_progress.view();
+    if !p.running {
+        return vec![];
+    }
+    vec![BackgroundTask { id: "github", label: "Reading GitHub".into(), done: p.done, total: p.total }]
 }
 
 /// "It is not running": shows a session as idle without ending anything, for the ones Jharoka has no
@@ -1383,6 +1427,7 @@ pub fn run() {
             github_stats,
             github_connect,
             github_progress,
+            background_tasks,
             open_github,
             stop_session,
             mark_session_idle,
@@ -1454,6 +1499,7 @@ pub fn run() {
                 settings: Mutex::new(settings::load(&data.join("settings.json"))),
                 github: Mutex::new(None),
                 github_progress: github::Progress::default(),
+                github_gate: Mutex::new(()),
                 stopped: Mutex::new(HashMap::new()),
                 settings_path: data.join("settings.json"),
                 approvals: approvals.clone(),
@@ -1526,6 +1572,7 @@ pub fn run() {
             let events_file = data.join("events.jsonl");
             events::spawn_watcher(app.handle().clone(), events_file, live, approvals, on_alert);
             spawn_monitor(app.handle().clone());
+            spawn_github_refresher(app.handle().clone());
             spawn_keeper(app.handle().clone());
             spawn_alerter(app.handle().clone(), data.join("alerts-sent.json"));
             Ok(())

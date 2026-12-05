@@ -195,7 +195,7 @@ export function GithubView() {
         ))}
       </div>
 
-      {loading && <Loader elapsed={elapsed} />}
+      {loading && !stats && <Loader elapsed={elapsed} />}
       {stats && stats.repos.length === 0 && (
         <div className="empty">
           <h3>No GitHub repositories found</h3>

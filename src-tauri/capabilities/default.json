@@ -19,6 +19,7 @@
     "allow-github-stats",
     "allow-github-connect",
     "allow-github-progress",
+    "allow-background-tasks",
     "allow-open-github",
     "allow-stop-session",
     "allow-mark-session-idle",

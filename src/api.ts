@@ -297,7 +297,9 @@ export const calibrateClaude = (fiveHourPercent: number | null, weeklyPercent: n
 export type GithubStats = { signed_in: string[]; active: string | null; profiles: import("./githubStats").Profile[]; repos: import("./githubStats").Repo[]; since: string; fetched_at: string; checked: number; unmatched: string[] };
 export const githubStats = (refresh: boolean) => invoke<GithubStats>("github_stats", { refresh });
 export const githubConnect = () => invoke("github_connect");
-export type GithubProgress = { done: number; total: number; phase: string };
+export type GithubProgress = { done: number; total: number; phase: string; running: boolean };
+export type BackgroundTask = { id: string; label: string; done: number; total: number };
+export const backgroundTasks = () => invoke<BackgroundTask[]>("background_tasks");
 export const githubProgress = () => invoke<GithubProgress>("github_progress");
 export const githubAccounts = () => invoke<string[]>("github_accounts");
 export const openGithub = (url: string) => invoke("open_github", { url });

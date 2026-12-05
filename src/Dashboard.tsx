@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { autoCheckEnabled, checkUpdate, hookStatus, toggleWidget, useDashboard, type HookStatus, type UpdateInfo } from "./api";
-import { ChartIcon, CheckIcon, PrIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon, PlusIcon } from "./components/Icons";
+import { autoCheckEnabled, backgroundTasks, checkUpdate, hookStatus, toggleWidget, useDashboard, type BackgroundTask, type HookStatus, type UpdateInfo } from "./api";
+import { ChartIcon, CheckIcon, PrIcon, ListIcon, FolderIcon, GraphIcon, PinIcon, PulseIcon, RefreshIcon, SlidersIcon, SparkIcon, PlusIcon, SpinIcon } from "./components/Icons";
 import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
@@ -43,6 +43,13 @@ export default function Dashboard() {
   const { data, error, reload } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
   useEffect(() => setFast(!!data && (data.approvals.length > 0 || data.replies.some((r) => r.status === "running"))), [data]);
+  const [tasks, setTasks] = useState<BackgroundTask[]>([]);
+  useEffect(() => {
+    const tick = () => backgroundTasks().then(setTasks).catch(() => {});
+    tick();
+    const t = setInterval(tick, 1500);
+    return () => clearInterval(t);
+  }, []);
   const [hooks, setHooks] = useState<HookStatus | null>(null);
   const recheck = useCallback(() => { hookStatus().then(setHooks).catch(() => {}); }, []);
   useEffect(recheck, [recheck]);
@@ -95,6 +102,12 @@ export default function Dashboard() {
           </div>
         ))}
         <div className="sidebar-foot">
+          {tasks.length > 0 && (
+            <div className="side-task" role="status" aria-live="polite" title="Jharoka is working in the background">
+              <SpinIcon size={13} />
+              <span>{tasks[0].label}{tasks[0].total > 0 ? ` ${tasks[0].done}/${tasks[0].total}` : "…"}{tasks.length > 1 ? ` +${tasks.length - 1}` : ""}</span>
+            </div>
+          )}
           {data && (
             <div className={`side-status ${needs ? "side-needs" : data.working + data.agents_running ? "side-busy" : ""}`} role="status">
               <span className={`dot ${needs ? "dot-needs_you" : data.working + data.agents_running ? "dot-working" : ""}`} />

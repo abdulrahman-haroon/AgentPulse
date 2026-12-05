@@ -174,6 +174,23 @@ pub struct Progress {
     pub done: std::sync::atomic::AtomicUsize,
     pub total: std::sync::atomic::AtomicUsize,
     pub phase: std::sync::Mutex<String>,
+    pub running: std::sync::atomic::AtomicBool,
+}
+
+/// Marks a fetch as running for as long as it lives, whichever way it ends.
+pub struct Running<'a>(&'a Progress);
+
+impl<'a> Running<'a> {
+    pub fn start(progress: &'a Progress) -> Running<'a> {
+        progress.running.store(true, std::sync::atomic::Ordering::Relaxed);
+        Running(progress)
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.running.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl Progress {
@@ -189,12 +206,14 @@ pub struct ProgressView {
     pub done: usize,
     pub total: usize,
     pub phase: String,
+    pub running: bool,
 }
 
 impl Progress {
     pub fn view(&self) -> ProgressView {
         use std::sync::atomic::Ordering::Relaxed;
-        ProgressView { done: self.done.load(Relaxed), total: self.total.load(Relaxed), phase: self.phase.lock().map(|p| p.clone()).unwrap_or_default() }
+        let total = self.total.load(Relaxed);
+        ProgressView { done: self.done.load(Relaxed).min(total), total, phase: self.phase.lock().map(|p| p.clone()).unwrap_or_default(), running: self.running.load(Relaxed) }
     }
 }
 

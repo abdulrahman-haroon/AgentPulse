@@ -966,6 +966,10 @@ select.mute { appearance: none; -webkit-appearance: none; width: auto; padding-r
 .project-stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); padding-top: 6px; border-top: 1px solid var(--border); }
 .project-stats strong { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .project-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.side-task { display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12.5px; color: var(--ink-2); }
+.side-task svg { color: var(--accent); animation: spin 1s linear infinite; flex: none; }
+.back-chip { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--card); color: var(--ink-2); }
+.back-chip:hover { background: var(--card-3); color: var(--ink); }
 .back-link { align-self: flex-start; border: 0; background: transparent; padding: 4px 8px; margin-left: -8px; border-radius: 8px; color: var(--muted); font-weight: 600; font-size: 13px; }
 .back-link:hover { background: var(--card-3); color: var(--ink); }
 .project-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px 28px; flex-wrap: wrap; padding: 14px 18px; }
