@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Dashboard } from "../api";
+import { SearchSelect } from "../components/SearchSelect";
 import { Graph } from "../components/Graph";
 import { useGraphSessions } from "../useGraphSessions";
 
@@ -17,10 +18,7 @@ export function GraphView({ data, onSession, onProject }: { data: Dashboard | nu
   return (
     <div className="graph-view">
       <div className="graph-bar">
-        <select className="mute" aria-label="Project" value={focus ?? ""} onChange={(e) => setFocus(e.target.value || null)}>
-          <option value="">All projects</option>
-          {projects.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
+        <SearchSelect label="Project" allLabel="All projects" options={projects} value={focus} onChange={setFocus} />
         <span className="muted">{focus ? `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}` : `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}`}. Scroll to zoom, drag to move, click a node to open it.</span>
       </div>
       <div className="graph-page card">

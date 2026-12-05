@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
-import { money, since, tokens } from "./format";
+import { duration, money, since, tokens } from "./format";
 import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, GraphIcon, ListIcon, SlidersIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
 import { AgentList, providerName } from "./components/Agents";
@@ -281,9 +281,10 @@ export default function Widget() {
                     <div className="wv-limits" aria-label={`${g.label} plan usage`}>
                       {g.limits.map((l) => (
                         <span key={l.window} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${l.window}${l.estimate ? " (estimate)" : ""}`}>
-                          <span className="wv-limit-name">{l.window.toLowerCase()}</span>
+                          <span className="wv-limit-name">{l.window}</span>
                           <span className="wv-meter"><i style={{ width: `${Math.max(2, l.used_percent)}%` }} /></span>
                           <b>{l.estimate ? "~" : ""}{Math.round(l.used_percent)}%</b>
+                          {l.resets_at && <span className="wv-limit-reset">resets in {duration(new Date(l.resets_at).getTime() - now)}{l.estimate ? " · estimate" : ""}</span>}
                         </span>
                       ))}
                     </div>
