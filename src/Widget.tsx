@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { focusSession, markAllChecked, openDashboard, setSound, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
 import { duration, money, since, tokens } from "./format";
-import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, GraphIcon, ListIcon, SlidersIcon } from "./components/Icons";
+import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, FolderIcon, GraphIcon, ListIcon, SlidersIcon, SpinIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
 import { AgentList, providerName } from "./components/Agents";
 import { ApprovalCard } from "./components/ApprovalCard";
@@ -223,7 +223,7 @@ export default function Widget() {
       <header className="w-head" data-tauri-drag-region>
         <span className="w-logo" data-tauri-drag-region><Logo size={20} /></span>
         <span className="w-summary" data-tauri-drag-region aria-live="polite">
-          {!data ? "Loading…" : quiet ? <span className="w-quiet" data-tauri-drag-region>All quiet</span> : (
+          {!data ? <span className="w-loading-pill"><SpinIcon size={12} /> Loading</span> : quiet ? <span className="w-quiet" data-tauri-drag-region>All quiet</span> : (
             <>
               {needs > 0 && <span className="w-pill w-pill-needs">{needs} need{needs === 1 ? "s" : ""} you</span>}
               {unchecked.size > 0 && (
@@ -252,6 +252,13 @@ export default function Widget() {
 
       {/* Approvals are urgent: shown even when collapsed. */}
       {data?.approvals.map((a) => <ApprovalCard key={a.request_id} a={a} compact />)}
+
+      {!shrunk && !data && (
+        <div className="w-body w-loading" role="status" aria-live="polite">
+          <p className="w-load-text"><span className="w-load-dot" aria-hidden="true" />Reading your agent history…</p>
+          {[0, 1, 2].map((i) => <span key={i} className="sk w-sk-row" style={{ animationDelay: `${i * 0.15}s` }} />)}
+        </div>
+      )}
 
       {!shrunk && data && graph && (
         <div className="w-graph">
@@ -305,7 +312,7 @@ export default function Widget() {
                                 <span className="wv-title">{s.title}</span>
                               </span>
                               <span className="wv-sub">
-                                <span className="wv-project">{s.project || "unknown project"}</span>
+                                <span className="wv-project" title="Repository"><FolderIcon size={12} />{s.project || "unknown project"}</span>
                                 {s.model && <span>{s.model.replace(/^claude-/, "")}</span>}
                                 <span>{where(s)}</span>
                                 {s.muted && <span>muted</span>}

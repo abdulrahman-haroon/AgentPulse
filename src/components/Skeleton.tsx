@@ -1,16 +1,30 @@
+import { useEffect, useState } from "react";
+import { Logo } from "./Logo";
+
+const STEPS = ["Reading your Claude Code sessions", "Reading Copilot and Codex sessions", "Counting tokens and cost", "Working out what needs you"];
+
 export function PageSkeleton() {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setElapsed((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const step = Math.min(STEPS.length - 1, Math.floor(elapsed / 2));
   return (
     <div className="skeleton-page" role="status" aria-live="polite">
+      <div className="boot">
+        <span className="boot-logo"><Logo size={44} /></span>
+        <div className="boot-text">
+          <strong>{STEPS[step]}…</strong>
+          <span className="muted">A big history takes a few seconds the first time Jharoka starts; after that it is instant. {elapsed}s</span>
+        </div>
+      </div>
       <div className="skeleton-kpis">
-        {[0, 1, 2, 3, 4].map((i) => <span key={i} className="sk sk-kpi" />)}
+        {[0, 1, 2, 3, 4].map((i) => <span key={i} className="sk sk-kpi" style={{ animationDelay: `${i * 0.12}s` }} />)}
       </div>
       <span className="sk sk-card" />
-      <span className="sk sk-row" />
-      <span className="sk sk-row" />
-      <p className="skeleton-note">
-        <span className="skeleton-dot" aria-hidden="true" />
-        Reading your agent history. A big history takes a few seconds the first time Jharoka starts; after that it is instant.
-      </p>
+      <span className="sk sk-row" style={{ animationDelay: "0.1s" }} />
+      <span className="sk sk-row" style={{ animationDelay: "0.2s" }} />
     </div>
   );
 }
