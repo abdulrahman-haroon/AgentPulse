@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { projectBlueprint, type Dashboard, type ProjectBlueprint } from "../api";
+import { projectBlueprint, type Dashboard, type ProjectBlueprint, type SessionRow } from "../api";
 import { RepoAgents } from "../components/RepoAgents";
 import { BlueprintDiagram } from "../components/BlueprintDiagram";
 import { MapRepo } from "../components/MapRepo";
 import { Graph } from "../components/Graph";
 import { useGraphSessions } from "../useGraphSessions";
+import { Avatar } from "./ProjectsView";
+import { money, since, tokens } from "../format";
+import { ProviderTag } from "../components/Agents";
 import { SessionsView } from "./SessionsView";
 
 type Tab = "overview" | "graph" | "sessions";
@@ -22,7 +25,7 @@ function GraphTab({ project, data }: { project: string; data: Dashboard | null }
   );
 }
 
-export function ProjectPage({ project, data, onBack }: { project: string; data: Dashboard | null; onBack: () => void }) {
+export function ProjectPage({ project, data, list, onBack }: { project: string; data: Dashboard | null; list: SessionRow[]; onBack: () => void }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [bp, setBp] = useState<ProjectBlueprint | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,17 +49,27 @@ export function ProjectPage({ project, data, onBack }: { project: string; data: 
 
   return (
     <div className="project-page">
-      <nav className="crumbs" aria-label="Breadcrumb">
-        <button type="button" className="crumb-link" onClick={onBack}>Projects</button>
-        <span aria-hidden="true">›</span>
-        <span aria-current="page">{project}</span>
-      </nav>
-      <header className="project-head">
-        <h2 className="project-title">{project}</h2>
-        <span className="project-chips">
-          {needs > 0 && <span className="badge badge-needs_you">{needs} needs you</span>}
-          {working > 0 && <span className="badge badge-working">{working} working</span>}
-        </span>
+      <button type="button" className="back-link" onClick={onBack}>← All projects</button>
+      <header className="project-hero card">
+        <div className="project-hero-top">
+          <Avatar name={project} size={46} />
+          <div className="project-hero-name">
+            <h2 className="project-title">{project}</h2>
+            <span className="project-line">{[...new Set(list.map((r) => r.provider))].map((p) => <ProviderTag key={p} provider={p} />)}</span>
+          </div>
+          <span className="project-chips">
+            {needs > 0 && <span className="badge badge-needs_you">{needs} needs you</span>}
+            {working > 0 && <span className="badge badge-working">{working} working</span>}
+          </span>
+        </div>
+        {list.length > 0 && (
+          <dl className="project-facts">
+            <div><dt>Sessions</dt><dd>{list.length}</dd></div>
+            <div><dt>Spent</dt><dd>{money(list.reduce((s, r) => s + r.cost, 0))}</dd></div>
+            <div><dt>Tokens</dt><dd>{tokens(list.reduce((s, r) => s + r.tokens, 0))}</dd></div>
+            <div><dt>Last active</dt><dd>{since(list[0].last_active)} ago</dd></div>
+          </dl>
+        )}
       </header>
       <div className="tabs" role="tablist" aria-label="Project sections">
         {TABS.map(([id, label]) => (
