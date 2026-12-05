@@ -4,7 +4,7 @@ import { SearchSelect } from "../components/SearchSelect";
 import { Graph } from "../components/Graph";
 import { useGraphSessions } from "../useGraphSessions";
 
-export function GraphView({ data, onSession, onProject }: { data: Dashboard | null; onSession: (project: string, title: string) => void; onProject: (project: string) => void }) {
+export function GraphView({ data, onSession, onProject }: { data: Dashboard | null; onSession: (id: string) => void; onProject: (project: string) => void }) {
   const [focus, setFocus] = useState<string | null>(null);
   const { rows, sessions, error } = useGraphSessions(data, focus ?? undefined);
   const all = useGraphSessions(data);
@@ -25,10 +25,7 @@ export function GraphView({ data, onSession, onProject }: { data: Dashboard | nu
         <Graph
           sessions={sessions}
           onProject={onProject}
-          onSession={(id) => {
-            const r = rows.find((x) => x.id === id);
-            if (r) onSession(r.project, r.title);
-          }}
+          onSession={onSession}
         />
       </div>
     </div>

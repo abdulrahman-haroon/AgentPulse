@@ -305,3 +305,5 @@ export const githubAccounts = () => invoke<string[]>("github_accounts");
 export const openGithub = (url: string) => invoke("open_github", { url });
 export const stopSession = (id: string) => invoke("stop_session", { id });
 export const markSessionIdle = (id: string) => invoke("mark_session_idle", { id });
+export const forkSession = (id: string) => invoke("fork_session", { id });
+export const continueSession = (id: string, agent: StartAgent, summary: string, next: string) => invoke<string>("continue_session", { id, agent, summary, next });

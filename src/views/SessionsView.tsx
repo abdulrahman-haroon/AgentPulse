@@ -1,96 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { focusSession, handoff, openSession, readSession, searchConversations, sessionChanges, sessionHistory, setMarks, type Marks, type Message, type SessionRow } from "../api";
+import { focusSession, openSession, searchConversations, sessionHistory, setMarks, type Marks, type SessionRow } from "../api";
 import { duration, money, tokens } from "../format";
 import { SearchIcon } from "../components/Icons";
 import { ProviderTag, providerName } from "../components/Agents";
+import { EditPanel, FilesPanel, Highlight, HandoffPanel, ReadPanel } from "../components/SessionPanels";
 
 const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** Wraps each occurrence of any search word in <mark>. Text stays text: no HTML is built. */
-function Highlight({ text, words }: { text: string; words: string[] }) {
-  if (!words.length || !text) return <>{text}</>;
-  const lower = text.toLowerCase();
-  const parts: React.ReactNode[] = [];
-  let i = 0;
-  while (i < text.length) {
-    let hit: { at: number; len: number } | null = null;
-    for (const w of words) {
-      const at = lower.indexOf(w, i);
-      if (at !== -1 && (!hit || at < hit.at)) hit = { at, len: w.length };
-    }
-    if (!hit) break;
-    if (hit.at > i) parts.push(text.slice(i, hit.at));
-    parts.push(<mark key={hit.at}>{text.slice(hit.at, hit.at + hit.len)}</mark>);
-    i = hit.at + hit.len;
-  }
-  parts.push(text.slice(i));
-  return <>{parts}</>;
-}
-
 type Panel = "read" | "edit" | "handoff" | "files";
 
-function ReadPanel({ id, words }: { id: string; words: string[] }) {
-  const [data, setData] = useState<{ messages: Message[]; hidden: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { readSession(id).then(setData).catch((e) => setError(String(e))); }, [id]);
-  if (error) return <p className="reply-error" role="alert">{error}</p>;
-  if (!data) return <p className="muted">Reading…</p>;
-  if (data.messages.length === 0) return <p className="muted">No conversation text found for this session.</p>;
-  return (
-    <>
-      {data.hidden > 0 && <p className="muted">{data.hidden} older messages not shown.</p>}
-      <ol className="chat">
-        {data.messages.map((m, i) => (
-          <li key={i} className={`chat-${m.role}`}>
-            <span className="chat-who">{m.role === "you" ? "You" : "Agent"}</span>
-            <p><Highlight text={m.text} words={words} /></p>
-          </li>
-        ))}
-      </ol>
-    </>
-  );
-}
-
-function EditPanel({ s, onSaved }: { s: SessionRow; onSaved: (m: Marks) => void }) {
-  const [name, setName] = useState(s.marks.name);
-  const [tags, setTags] = useState(s.marks.tags.join(", "));
-  const [note, setNote] = useState(s.marks.note);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <form
-      className="panel-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setMarks(s.id, { ...s.marks, name, note, tags: tags.split(",") }).then(onSaved).catch((err) => setError(String(err)));
-      }}
-    >
-      <input className="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name for this session (empty = the agent's title)" aria-label="Name" maxLength={80} autoFocus />
-      <input className="text" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags, separated by commas" aria-label="Tags" />
-      <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Notes (included in handoffs)" aria-label="Notes" maxLength={4000} />
-      <div className="confirm-actions"><button className="primary" type="submit">Save</button></div>
-      {error && <p className="reply-error" role="alert">{error}</p>}
-    </form>
-  );
-}
-
-function HandoffPanel({ id }: { id: string }) {
-  const [text, setText] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
-  useEffect(() => { handoff(id).then(setText).catch((e) => setStatus(String(e))); }, [id]);
-  if (text === null) return <p className="muted">{status || "Writing the brief…"}</p>;
-  return (
-    <>
-      <p className="muted">Check it for passwords or keys, edit if you like, then paste it into the other agent.</p>
-      <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} aria-label="Handoff brief" />
-      <div className="confirm-actions">
-        <span className="muted" role="status">{status}</span>
-        <button className="primary" onClick={() => navigator.clipboard.writeText(text).then(() => setStatus("Copied."), () => setStatus("Couldn't copy. Select the text and press Ctrl+C."))}>Copy</button>
-      </div>
-    </>
-  );
-}
-
-function Row({ s, words, snippet, onMarks }: { s: SessionRow; words: string[]; snippet?: string; onMarks: (m: Marks) => void }) {
+function Row({ s, words, snippet, onMarks, onOpen }: { s: SessionRow; words: string[]; snippet?: string; onMarks: (m: Marks) => void; onOpen?: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const vscode = s.entrypoint.includes("vscode");
@@ -108,7 +27,7 @@ function Row({ s, words, snippet, onMarks }: { s: SessionRow; words: string[]; s
     <li className="srow srow-open">
       <div className="srow-top">
         <div className="srow-main">
-          <h3 className="srow-title"><ProviderTag provider={s.provider} /> <Highlight text={s.title} words={words} /></h3>
+          <h3 className="srow-title"><ProviderTag provider={s.provider} /> {onOpen ? <button type="button" className="title-link" onClick={() => onOpen(s.id)} title="Open this session: history, summary and continue options"><Highlight text={s.title} words={words} /></button> : <Highlight text={s.title} words={words} />}</h3>
           {snippet ? (
             <p className="srow-prompt"><Highlight text={snippet} words={words} /></p>
           ) : s.last_prompt && s.last_prompt !== s.title && (
@@ -142,6 +61,7 @@ function Row({ s, words, snippet, onMarks }: { s: SessionRow; words: string[]; s
         </div>
       </div>
       <div className="srow-buttons">
+        {onOpen && <button className="ghost" onClick={() => onOpen(s.id)}>History and continue</button>}
         <button className="ghost" disabled={saving} aria-pressed={s.marks.pinned} onClick={() => mark({ pinned: !s.marks.pinned })}>{s.marks.pinned ? "Unpin" : "Pin"}</button>
         <button className="ghost" disabled={saving} onClick={() => mark({ archived: !s.marks.archived })}>{s.marks.archived ? "Unarchive" : "Archive"}</button>
         {tab("edit", "Name, tags, notes")}
@@ -161,22 +81,7 @@ function Row({ s, words, snippet, onMarks }: { s: SessionRow; words: string[]; s
   );
 }
 
-function FilesPanel({ id }: { id: string }) {
-  const [files, setFiles] = useState<string[] | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => { sessionChanges(id).then(setFiles).catch((e) => setError(String(e))); }, [id]);
-  if (error) return <p className="reply-error" role="alert">{error}</p>;
-  if (!files) return <div className="loading"><span className="loading-bar" /></div>;
-  if (files.length === 0) return <p className="muted">No files edited with Claude's edit tools. Changes made by shell commands aren't tracked.</p>;
-  return (
-    <>
-      <p className="muted">{files.length} file{files.length === 1 ? "" : "s"} Claude's edit tools touched or tried to. Shell commands aren't tracked.</p>
-      <ul className="changed">{files.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
-    </>
-  );
-}
-
-export function SessionsView({ initialProject = "", initialQuery = "" }: { initialProject?: string; initialQuery?: string }) {
+export function SessionsView({ initialProject = "", initialQuery = "", onOpen }: { initialProject?: string; initialQuery?: string; onOpen?: (id: string) => void }) {
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery);
@@ -291,6 +196,7 @@ export function SessionsView({ initialProject = "", initialQuery = "" }: { initi
               snippet={hits?.get(s.id)}
               // Reload after a change: a cleared name must fall back to the agent's title.
               onMarks={() => load()}
+              onOpen={onOpen}
             />
           ))}
         </ul>

@@ -14,19 +14,19 @@ import { SessionsView } from "./SessionsView";
 type Tab = "overview" | "graph" | "sessions";
 const TABS: [Tab, string][] = [["overview", "Overview"], ["graph", "Graph"], ["sessions", "Sessions"]];
 
-function GraphTab({ project, data }: { project: string; data: Dashboard | null }) {
+function GraphTab({ project, data, onOpenSession }: { project: string; data: Dashboard | null; onOpenSession: (id: string) => void }) {
   const { sessions, error } = useGraphSessions(data, project);
   if (error) return <p className="callout callout-error" role="alert">Couldn't load the graph: {error}</p>;
   if (!sessions) return <div className="loading"><span className="loading-bar" /></div>;
   if (sessions.length === 0) return <div className="empty"><h3>No sessions yet</h3><p className="muted">Sessions and sub-agents of this project appear here.</p></div>;
   return (
     <div className="graph-page card graph-tab">
-      <Graph sessions={sessions} onSession={() => {}} />
+      <Graph sessions={sessions} onSession={onOpenSession} />
     </div>
   );
 }
 
-export function ProjectPage({ project, data, list, onBack }: { project: string; data: Dashboard | null; list: SessionRow[]; onBack: () => void }) {
+export function ProjectPage({ project, data, list, onBack, onOpenSession }: { project: string; data: Dashboard | null; list: SessionRow[]; onBack: () => void; onOpenSession: (id: string) => void }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [bp, setBp] = useState<ProjectBlueprint | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,8 +78,8 @@ export function ProjectPage({ project, data, list, onBack }: { project: string; 
         ))}
       </div>
 
-      {tab === "graph" && <GraphTab project={project} data={data} />}
-      {tab === "sessions" && <SessionsView initialProject={project} initialQuery="" />}
+      {tab === "graph" && <GraphTab project={project} data={data} onOpenSession={onOpenSession} />}
+      {tab === "sessions" && <SessionsView initialProject={project} initialQuery="" onOpen={onOpenSession} />}
       {tab === "overview" && (
         <>
           <RepoAgents sessions={sessions} />

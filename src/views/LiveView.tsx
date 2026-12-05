@@ -23,7 +23,7 @@ function Kpi({ label, value, note, tone, icon }: { label: string; value: React.R
   );
 }
 
-export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefresh }: { data: Dashboard; hooksMissing: boolean; statusLineOn: boolean; onSettings: () => void; onRefresh: () => void }) {
+export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefresh, onOpenSession }: { data: Dashboard; hooksMissing: boolean; statusLineOn: boolean; onSettings: () => void; onRefresh: () => void; onOpenSession: (id: string) => void }) {
   const now = Date.now();
   const delta = data.today_cost - data.yesterday_cost_by_now;
   const replies = new Map(data.replies.map((r) => [r.session_id, r]));
@@ -127,7 +127,7 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefre
                 </span>
               </header>
               <div className="live-list">
-                {list.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} />)}
+                {list.map((s) => <SessionCard key={s.id} s={s} reply={replies.get(s.id)} now={now} onOpen={onOpenSession} />)}
               </div>
             </section>
           );

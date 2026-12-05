@@ -139,7 +139,13 @@ fn drop_file_links(s: &str) -> std::borrow::Cow<'_, str> {
 /// The title for a session whose agent has not named it yet. Sessions Jharoka starts from a brief
 /// file all open with the same fixed line, which says nothing about the work.
 fn prompt_title(prompt: &str) -> String {
-    if prompt.contains(crate::starter::BRIEF_FILE) { "Jharoka: project setup".into() } else { title_from(prompt) }
+    if prompt.contains(crate::starter::BRIEF_FILE) {
+        "Jharoka: project setup".into()
+    } else if prompt.contains(crate::starter::HANDOFF_FILE) {
+        "Jharoka: continued session".into()
+    } else {
+        title_from(prompt)
+    }
 }
 
 /// A title from the first thing the user asked (for agents that don't write titles).

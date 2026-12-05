@@ -442,10 +442,10 @@ impl StartAgent {
         }
     }
 
-    fn args(self) -> Vec<&'static str> {
+    fn args(self, line: &'static str) -> Vec<&'static str> {
         match self {
-            StartAgent::Copilot => vec!["-i", crate::starter::LAUNCH_LINE],
-            _ => vec![crate::starter::LAUNCH_LINE],
+            StartAgent::Copilot => vec!["-i", line],
+            _ => vec![line],
         }
     }
 }
@@ -603,6 +603,14 @@ pub fn open_github(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Continues a Claude session as a new branch: the old history, a new session id, the original untouched.
+pub fn fork_in_terminal(id: &str, cwd: &str) -> Result<(), String> {
+    if !is_uuid(id) {
+        return Err("Invalid session id.".into());
+    }
+    spawn_in_console(&claude_exe()?, &["--resume", id, "--fork-session"], existing_dir(cwd)?)
+}
+
 /// Opens a terminal running `gh auth login` so the user can add another GitHub account (the CLI keeps several).
 /// Launched through `start`, which gives the new console window real input and output (a GUI app has none
 /// to hand down), and `cmd /K`, which keeps the window open so the result stays readable. The command line is
@@ -633,8 +641,8 @@ pub fn agent_available(agent: StartAgent) -> Result<PathBuf, String> {
     find_on_path(agent.names()).ok_or_else(|| format!("Couldn't find the `{}` command on PATH. Use Copy prompt instead.", agent.names()[0].trim_end_matches(".exe").trim_end_matches(".cmd")))
 }
 
-pub fn start_agent(agent: StartAgent, exe: &Path, dir: &Path) -> Result<(), String> {
-    spawn_in_console(exe, &agent.args(), dir)
+pub fn start_agent(agent: StartAgent, exe: &Path, dir: &Path, line: &'static str) -> Result<(), String> {
+    spawn_in_console(exe, &agent.args(line), dir)
 }
 
 #[derive(Deserialize)]
@@ -780,11 +788,13 @@ mod tests {
     #[test]
     fn start_arguments_are_fixed_text() {
         for agent in [StartAgent::Claude, StartAgent::Codex, StartAgent::Copilot] {
-            let args = agent.args();
-            assert!(args.contains(&crate::starter::LAUNCH_LINE));
-            assert!(args.iter().all(|a| !a.contains("bypass") && !a.contains("dangerously") && !a.contains("yolo")));
+            for line in [crate::starter::LAUNCH_LINE, crate::starter::HANDOFF_LAUNCH_LINE] {
+                let args = agent.args(line);
+                assert!(args.contains(&line));
+                assert!(args.iter().all(|a| !a.contains("bypass") && !a.contains("dangerously") && !a.contains("yolo")));
+            }
         }
-        assert_eq!(StartAgent::Copilot.args()[0], "-i");
+        assert_eq!(StartAgent::Copilot.args(crate::starter::LAUNCH_LINE)[0], "-i");
     }
 
     #[test]

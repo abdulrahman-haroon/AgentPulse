@@ -110,7 +110,7 @@ function ReplyPanel({ r, onAgain }: { r: Reply; onAgain: () => void }) {
   );
 }
 
-export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now: number }) {
+export function SessionCard({ s, reply, now, onOpen }: { s: Session; reply?: Reply; now: number; onOpen?: (id: string) => void }) {
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState<PermissionMode>("default");
@@ -148,7 +148,7 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
       <div className="live-main">
         <div className="live-title">
           <StatusBadge state={s.state} />
-          <h3 title={s.title}>{s.title}</h3>
+          <h3 title={s.title}>{onOpen ? <button type="button" className="title-link" onClick={() => onOpen(s.id)} title="Open this session: history, summary and continue options">{s.title}</button> : s.title}</h3>
         </div>
         <p className="live-meta">
           <ProviderTag provider={s.provider} />

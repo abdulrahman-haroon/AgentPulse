@@ -670,7 +670,7 @@ fn start_project(answers: starter::Answers, folder: String, agent: actions::Star
     let dir = starter::project_dir(&folder)?;
     let exe = actions::agent_available(agent)?;
     let created = starter::prepare(&dir, &brief)?;
-    if let Err(e) = actions::start_agent(agent, &exe, &dir) {
+    if let Err(e) = actions::start_agent(agent, &exe, &dir, starter::LAUNCH_LINE) {
         starter::undo(&dir, created);
         return Err(e);
     }
@@ -726,8 +726,39 @@ async fn map_project(app: AppHandle, project: String, agent: actions::StartAgent
         starter::mappable(&dir)?;
         let exe = actions::agent_available(agent)?;
         let created = starter::prepare(&dir, &starter::map_brief())?;
-        if let Err(e) = actions::start_agent(agent, &exe, &dir) {
+        if let Err(e) = actions::start_agent(agent, &exe, &dir, starter::LAUNCH_LINE) {
             starter::undo(&dir, created);
+            return Err(e);
+        }
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// Continues a Claude session as a new branch (`--resume <id> --fork-session`) in a terminal.
+#[tauri::command]
+async fn fork_session(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |state| {
+        let (m, _) = session_info(state, &id)?;
+        actions::fork_in_terminal(&id, &m.cwd)
+    })
+    .await
+}
+
+/// Starts a new session of the chosen agent in the old session's folder, with the (edited) summary and the
+/// next task as its first message. The summary travels in a file, never on a command line; the folder comes
+/// from our own log index.
+#[tauri::command]
+async fn continue_session(app: AppHandle, id: String, agent: actions::StartAgent, summary: String, next: String) -> Result<String, String> {
+    blocking(app, move |state| {
+        let cwd = cwd_of(state, &id)?;
+        let dir = starter::existing_dir(&cwd)?;
+        starter::mappable(&dir)?;
+        let brief = starter::handoff_brief(&summary, &next)?;
+        let exe = actions::agent_available(agent)?;
+        let created = starter::prepare_as(&dir, starter::HANDOFF_FILE, &brief)?;
+        if let Err(e) = actions::start_agent(agent, &exe, &dir, starter::HANDOFF_LAUNCH_LINE) {
+            starter::undo_file(&dir, starter::HANDOFF_FILE, created);
             return Err(e);
         }
         Ok(dir.to_string_lossy().into_owned())
@@ -1452,6 +1483,8 @@ pub fn run() {
             map_cancel,
             map_target,
             map_project,
+            fork_session,
+            continue_session,
             start_project,
             delete_saved_copies,
             toggle_widget,

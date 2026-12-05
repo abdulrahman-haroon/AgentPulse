@@ -42,6 +42,8 @@ fn main() {
         "map_cancel",
         "map_target",
         "map_project",
+        "fork_session",
+        "continue_session",
         "start_project",
         "delete_saved_copies",
         "toggle_widget",

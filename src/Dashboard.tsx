@@ -5,6 +5,7 @@ import { Logo } from "./components/Logo";
 import { SessionsView } from "./views/SessionsView";
 import { ProjectsView } from "./views/ProjectsView";
 import { GraphView } from "./views/GraphView";
+import { SessionPage } from "./views/SessionPage";
 import { GithubView } from "./views/GithubView";
 import { PageSkeleton } from "./components/Skeleton";
 import { LiveView } from "./views/LiveView";
@@ -39,13 +40,14 @@ export default function Dashboard() {
   // A session picked on the Graph page, prefilled in the Sessions search.
   const [query, setQuery] = useState("");
   const [setupTab, setSetupTab] = useState<"general" | "agents">("general");
+  const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const [openProject, setOpenProject] = useState<string | null>(null);
   const { data, error, reload } = useDashboard(fast ? 1500 : 4000);
   // Poll faster while an approval counts down or a quick reply is streaming in.
   useEffect(() => setFast(!!data && (data.approvals.length > 0 || data.replies.some((r) => r.status === "running"))), [data]);
   const [tasks, setTasks] = useState<BackgroundTask[]>([]);
   useEffect(() => {
-    const tick = () => backgroundTasks().then(setTasks).catch(() => {});
+    const tick = () => backgroundTasks().then((t) => setTasks(t ?? [])).catch(() => {});
     tick();
     const t = setInterval(tick, 1500);
     return () => clearInterval(t);
@@ -91,6 +93,7 @@ export default function Dashboard() {
                   setProject("");
                   setQuery("");
                   setOpenProject(null);
+                  setOpenSessionId(null);
                   setPage(p.id);
                 }}
               >
@@ -148,12 +151,14 @@ export default function Dashboard() {
         </header>
 
         {error && <p className="callout callout-error" role="alert">Couldn't read usage: {error}</p>}
-        {page === "setup" ? (
+        {openSessionId ? (
+          <SessionPage id={openSessionId} data={data} onBack={() => setOpenSessionId(null)} />
+        ) : page === "setup" ? (
           <SetupView initialTab={setupTab} status={hooks} setStatus={setHooks} recheck={recheck} sources={data?.sources ?? []} />
         ) : page === "updates" ? (
           <UpdatesCard initial={update} />
         ) : page === "sessions" ? (
-          <SessionsView initialProject={project} initialQuery={query} />
+          <SessionsView initialProject={project} initialQuery={query} onOpen={setOpenSessionId} />
         ) : page === "graph" ? (
           <GraphView
             data={data}
@@ -161,11 +166,7 @@ export default function Dashboard() {
               setOpenProject(name);
               setPage("projects");
             }}
-            onSession={(name, title) => {
-              setProject(name);
-              setQuery(title);
-              setPage("sessions");
-            }}
+            onSession={setOpenSessionId}
           />
         ) : page === "start" ? (
           <StartView />
@@ -174,11 +175,11 @@ export default function Dashboard() {
         ) : page === "recap" ? (
           <RecapView />
         ) : page === "projects" ? (
-          <ProjectsView data={data} selected={openProject} onSelect={setOpenProject} />
+          <ProjectsView data={data} selected={openProject} onSelect={setOpenProject} onOpenSession={setOpenSessionId} />
         ) : !data ? (
           <PageSkeleton />
         ) : page === "live" ? (
-          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} onRefresh={reload} />
+          <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} onRefresh={reload} onOpenSession={setOpenSessionId} />
         ) : page === "insights" ? (
           <InsightsView data={data} />
         ) : (
