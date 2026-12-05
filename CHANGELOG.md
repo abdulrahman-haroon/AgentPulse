@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- **Floating widget:** Show or hide plan usage in widget options; plan tiles no longer have a separate collapse control.
+
 ## 0.7.0
 
 - **Jharoka:** AgentPulse has a new name and redesigned dashboard, navigation, Live view, and floating widget. Existing installs and settings remain compatible.
