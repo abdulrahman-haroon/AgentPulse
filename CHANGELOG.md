@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-- **New name: Jharoka** (formerly AgentPulse). Jharoka is Urdu for the carved balcony window in Mughal buildings, built to look out over everything. Only the visible name changed: the installer, app folder, data folder and your settings are the same.
+- **Jharoka:** AgentPulse has a new name and redesigned dashboard, navigation, Live view, and floating widget. Existing installs and settings remain compatible.
+- **Home and insights:** See current agent activity, recent sessions, usage charts, and GitHub activity at a glance.
+- **GitHub activity:** Opt in to review pull requests and issues from detected repositories, filter by account, and preview pull request changes on request.
+- **Copilot credits:** See locally reported per-session AI credits and their dollar equivalent in the app and widget. Incomplete credit data is labelled.
+- **Projects and blueprints:** Start a project with a guided brief, map existing projects, and explore interactive architecture diagrams, stack details, and decisions.
+- **Sessions:** View history and summaries, resume or branch Claude sessions, and start fresh from a summary. Terminal sessions can be stopped from the main window.
+- **Plan usage:** See more compact limit meters and calibrated Claude estimates when reported limits are unavailable.
 
 ## 0.4.1
 
