@@ -118,6 +118,8 @@ impl LimitSettings {
 pub struct GithubSettings {
     /// Off by default: turning it on lets Jharoka run read-only `gh` queries for your projects' repos.
     pub enabled: bool,
+    /// Also query as the other accounts `gh` is signed in with, for repos the active one cannot see.
+    pub all_accounts: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

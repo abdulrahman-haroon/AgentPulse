@@ -243,7 +243,7 @@ export type AlertSettings = {
   quiet_to: string;
   quiet_allow_needs_you: boolean;
 };
-export type GithubSettings = { enabled: boolean };
+export type GithubSettings = { enabled: boolean; all_accounts: boolean };
 export type Settings = { github: GithubSettings; alerts: AlertSettings; push: PushSettings; approvals: ApprovalSettings; sound: SoundSettings; limits: LimitSettings; history: HistorySettings };
 export const decidePermission = (requestId: string, allow: boolean, reason: string) =>
   invoke("decide_permission", { requestId, allow, reason });

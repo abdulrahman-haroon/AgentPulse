@@ -3,7 +3,7 @@ export type Pr = {
   created: string; merged: string | null; closed: string | null; additions: number; deletions: number; files: number; agent: string | null; signal: string | null;
 };
 export type Issue = { number: number; title: string; state: "open" | "closed"; author: string; created: string; closed: string | null };
-export type Repo = { repo: string; project: string; prs: Pr[]; issues: Issue[]; error: string | null };
+export type Repo = { repo: string; project: string; prs: Pr[]; issues: Issue[]; error: string | null; account: string | null };
 export type Session = { project: string; started: string; last_active: string; provider: string };
 
 export type Origin = "marked" | "likely" | "human" | "bot";

@@ -49,6 +49,8 @@ pub struct RepoStats {
     pub prs: Vec<Pr>,
     pub issues: Vec<Issue>,
     pub error: Option<String>,
+    /// The signed-in account that could see this repo, when it was not the active one.
+    pub account: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -128,7 +130,7 @@ const WINDOW_DAYS: i64 = 90;
 const PARALLEL: usize = 6;
 
 /// Pull requests and issues of each repo opened in the last 90 days, fetched a few repos at a time.
-pub fn fetch(repos: &[(String, String)], checked: usize, unmatched: Vec<String>) -> Result<GithubStats, String> {
+pub fn fetch(repos: &[(String, String)], all_accounts: bool, checked: usize, unmatched: Vec<String>) -> Result<GithubStats, String> {
     if !actions::gh_available() {
         return Err("The GitHub CLI (`gh`) is not installed. Get it from cli.github.com, then run `gh auth login`.".into());
     }
@@ -137,27 +139,56 @@ pub fn fetch(repos: &[(String, String)], checked: usize, unmatched: Vec<String>)
     let since = now.checked_sub(jiff::SignedDuration::from_hours(WINDOW_DAYS * 24)).map_err(|e| e.to_string())?;
     let since = since.to_zoned_datetime(jiff::tz::TimeZone::UTC).date().to_string();
     let query = format!("created:>={since}");
+    let others: Vec<(String, String)> = if all_accounts { other_accounts() } else { Vec::new() };
     let mut out = Vec::new();
     for batch in repos.iter().filter(|(r, _)| valid_repo(r)).take(MAX_REPOS).collect::<Vec<_>>().chunks(PARALLEL) {
         std::thread::scope(|scope| {
             let jobs: Vec<_> = batch
                 .iter()
                 .map(|(repo, project)| {
-                    let query = &query;
-                    scope.spawn(move || {
-                        let prs = actions::run_gh(&["pr", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body"]);
-                        // Commit trailers are the strongest mark but GitHub caps how many nodes one query may touch, so only the newest PRs are asked for them.
-                        let with_commits = actions::run_gh(&["pr", "list", "-R", repo, "--state", "all", "--limit", "20", "--search", query, "--json", "number,state,author,createdAt,headRefName,labels,body,commits"]).map(|t| parse_prs(&t)).unwrap_or_default();
-                        let issues = actions::run_gh(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"]);
-                        let error = prs.as_ref().err().or(issues.as_ref().err()).cloned();
-                        RepoStats { repo: repo.clone(), project: project.clone(), prs: prs.map(|t| merge_marks(parse_prs(&t), &with_commits)).unwrap_or_default(), issues: issues.map(|t| parse_issues(&t)).unwrap_or_default(), error }
-                    })
+                    let (query, others) = (&query, &others);
+                    scope.spawn(move || query_repo(repo, project, query, others))
                 })
                 .collect();
             out.extend(jobs.into_iter().filter_map(|j| j.join().ok()));
         });
     }
     Ok(GithubStats { repos: out, since, fetched_at: now.to_string(), checked, unmatched })
+}
+
+/// Signed-in accounts other than the active one, with the token each query would use.
+fn other_accounts() -> Vec<(String, String)> {
+    let accounts = actions::gh_accounts();
+    accounts.into_iter().filter(|(_, active)| !active).filter_map(|(a, _)| actions::gh_token(&a).ok().map(|t| (a, t))).collect()
+}
+
+fn not_visible(error: &str) -> bool {
+    error.contains("Could not resolve to a Repository") || error.contains("Not Found") || error.contains("404")
+}
+
+fn query_repo(repo: &str, project: &str, query: &str, others: &[(String, String)]) -> RepoStats {
+    let ask = |token: Option<&str>| {
+        let prs = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,url,state,isDraft,author,headRefName,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,labels,body"], token)?;
+        // Commit trailers are the strongest mark but GitHub caps how many nodes one query may touch, so only the newest PRs are asked for them.
+        let with_commits = actions::run_gh_as(&["pr", "list", "-R", repo, "--state", "all", "--limit", "20", "--search", query, "--json", "number,state,author,createdAt,headRefName,labels,body,commits"], token).map(|t| parse_prs(&t)).unwrap_or_default();
+        let issues = actions::run_gh_as(&["issue", "list", "-R", repo, "--state", "all", "--limit", "100", "--search", query, "--json", "number,title,state,author,createdAt,closedAt"], token).map(|t| parse_issues(&t)).unwrap_or_default();
+        Ok::<_, String>((merge_marks(parse_prs(&prs), &with_commits), issues))
+    };
+    let mut account = None;
+    let mut result = ask(None);
+    if result.as_ref().is_err_and(|e| not_visible(e)) {
+        for (name, token) in others {
+            if let Ok(found) = ask(Some(token)) {
+                result = Ok(found);
+                account = Some(name.clone());
+                break;
+            }
+        }
+    }
+    match result {
+        Ok((prs, issues)) => RepoStats { repo: repo.into(), project: project.into(), prs, issues, error: None, account },
+        Err(e) => RepoStats { repo: repo.into(), project: project.into(), prs: vec![], issues: vec![], error: Some(if not_visible(&e) { "not visible to the accounts GitHub CLI is signed in with".into() } else { e }), account: None },
+    }
 }
 
 /// Adds the agent found through commit trailers to PRs the lighter query could not identify.

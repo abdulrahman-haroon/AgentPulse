@@ -115,9 +115,13 @@ const GITHUB_FRESH: Duration = Duration::from_secs(600);
 #[tauri::command]
 async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubStats, String> {
     blocking(app, move |state| {
-        if !state.settings.lock().map_err(|e| e.to_string())?.github.enabled {
-            return Err("GitHub stats are turned off.".into());
-        }
+        let all_accounts = {
+            let s = state.settings.lock().map_err(|e| e.to_string())?;
+            if !s.github.enabled {
+                return Err("GitHub stats are turned off.".into());
+            }
+            s.github.all_accounts
+        };
         if let Some((at, stats)) = state.github.lock().map_err(|e| e.to_string())?.as_ref() {
             if !refresh && at.elapsed() < GITHUB_FRESH {
                 return Ok(stats.clone());
@@ -143,7 +147,7 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
             }
             (repos, checked, unmatched)
         };
-        let stats = github::fetch(&repos, checked, unmatched)?;
+        let stats = github::fetch(&repos, all_accounts, checked, unmatched)?;
         *state.github.lock().map_err(|e| e.to_string())? = Some((std::time::Instant::now(), stats.clone()));
         Ok(stats)
     })

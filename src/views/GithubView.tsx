@@ -12,6 +12,26 @@ const RANGES = [30, 90] as const;
 const hours = (h: number | null) => (h === null ? "—" : duration(h * 3_600_000));
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v)}%`);
 
+const AGENT_NAME: Record<string, string> = { claude: "Claude", codex: "Codex", copilot: "Copilot" };
+
+function why(p: Classified) {
+  const agent = AGENT_NAME[p.by ?? ""] ?? "an agent";
+  if (p.origin === "likely") return `Opened while a ${agent} session was running in this project`;
+  switch (p.signal) {
+    case "author": return `Opened by ${agent}'s own GitHub account`;
+    case "branch": return `Branch is named ${p.head}`;
+    case "footer": return `Description says it was generated with ${agent}`;
+    case "co-author": return `A commit credits ${agent} as co-author`;
+    case "label": return `Labeled “${p.by}”`;
+    default: return "";
+  }
+}
+
+function Repo({ name }: { name: string }) {
+  const [owner, repo] = name.split("/");
+  return <span className="gh-repo-name" title={name}><span className="gh-owner">{owner}/</span>{repo}</span>;
+}
+
 function Consent({ onEnable, busy }: { onEnable: () => void; busy: boolean }) {
   return (
     <section className="card gh-intro">
@@ -24,6 +44,7 @@ function Consent({ onEnable, busy }: { onEnable: () => void; busy: boolean }) {
         <li><CheckIcon /><span>Read-only. It runs <code>gh pr list</code> and <code>gh issue list</code> with your own GitHub sign-in; Jharoka never sees your token.</span></li>
         <li><CheckIcon /><span>Only repositories found in your projects' <code>.git/config</code>, only the last 90 days, refreshed at most every 10 minutes.</span></li>
         <li><CheckIcon /><span>Nothing leaves this computer except those GitHub requests. Turn it off in Settings at any time.</span></li>
+        <li><CheckIcon /><span>Repositories that belong to another GitHub account you are signed in with are skipped unless you allow that later, with one click.</span></li>
       </ul>
       <div className="composer-buttons">
         <button type="button" className="primary" disabled={busy} onClick={onEnable}>Turn on GitHub stats</button>
@@ -51,6 +72,7 @@ function Compare({ label, ai, human, format, better }: { label: string; ai: numb
 
 export function GithubView() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [allAccounts, setAllAccounts] = useState(false);
   const [stats, setStats] = useState<GithubStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -65,7 +87,7 @@ export function GithubView() {
   }, []);
 
   useEffect(() => {
-    getSettings().then((s) => setEnabled(s.github.enabled)).catch((e) => setError(String(e)));
+    getSettings().then((s) => { setEnabled(s.github.enabled); setAllAccounts(s.github.all_accounts); }).catch((e) => setError(String(e)));
   }, []);
   useEffect(() => {
     if (enabled) load(false);
@@ -74,8 +96,20 @@ export function GithubView() {
   const enable = async () => {
     setLoading(true);
     try {
-      await saveSettings({ ...(await getSettings()), github: { enabled: true } });
+      await saveSettings({ ...(await getSettings()), github: { enabled: true, all_accounts: false } });
       setEnabled(true);
+    } catch (e) {
+      setError(String(e));
+      setLoading(false);
+    }
+  };
+
+  const useAllAccounts = async () => {
+    setLoading(true);
+    try {
+      await saveSettings({ ...(await getSettings()), github: { enabled: true, all_accounts: true } });
+      setAllAccounts(true);
+      load(true);
     } catch (e) {
       setError(String(e));
       setLoading(false);
@@ -94,16 +128,17 @@ export function GithubView() {
   const weeks = weekly(prs, range === 30 ? 5 : 13, now);
   const peak = Math.max(1, ...weeks.map((w) => w.ai + w.human + w.bot));
   const agents = byAgent(prs);
-  const failed = (stats?.repos ?? []).filter((r) => r.error);
-  const [showAll, setShowAll] = useState(false);
-  const ranked = [...repos].sort((a, b) => prs.filter((p) => p.repo === b.repo).length - prs.filter((p) => p.repo === a.repo).length);
-  const listed = showAll ? ranked : ranked.slice(0, 8);
+  const failed = repos.filter((r) => r.error);
+  const readable = repos.filter((r) => !r.error);
+  const count = (r: { repo: string }) => prs.filter((p) => p.repo === r.repo).length;
+  const active = readable.filter((r) => count(r) > 0).sort((a, b) => count(b) - count(a));
+  const quiet = readable.filter((r) => count(r) === 0);
 
   if (enabled === null && !error) return <div className="loading"><span className="loading-bar" /></div>;
   if (enabled === false) return <>{error && <p className="callout callout-error" role="alert">{error}</p>}<Consent onEnable={enable} busy={loading} /></>;
 
   return (
-    <>
+    <div className="gh">
       <div className="projects-bar">
         <SearchSelect label="Repository" allLabel="All repositories" options={(stats?.repos ?? []).map((r) => r.repo)} value={repo} onChange={setRepo} />
         <div className="filters" role="group" aria-label="Time range">
@@ -186,36 +221,39 @@ export function GithubView() {
 
           <div className="two-col">
             <section className="card">
-              <h2 className="card-title">Repositories</h2>
-              <ul className="gh-repos">
-                {listed.map((r) => {
-                  const list = prs.filter((p) => p.repo === r.repo);
-                  const share = list.length ? (list.filter(isAi).length / list.length) * 100 : 0;
-                  return (
-                    <li key={r.repo}>
-                      <span className="gh-repo-name" title={r.repo}>{r.repo}</span>
-                      <span className="gh-track"><span className="gh-fill gh-fill-ai" style={{ width: `${share}%` }} /></span>
-                      <span className="muted gh-repo-num">{list.length} PRs · {Math.round(share)}% agents</span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {ranked.length > 8 && <button type="button" className="link-btn" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${ranked.length} repositories`}</button>}
-              {failed.length > 0 && (
-                <details className="footnote">
-                  <summary>Couldn't read {failed.length} {failed.length === 1 ? "repository" : "repositories"}</summary>
-                  <ul>{failed.map((f) => <li key={f.repo}><strong>{f.repo}</strong>: {f.error}</li>)}</ul>
-                </details>
+              <h2 className="card-title">Repositories with pull requests</h2>
+              {active.length === 0 ? <p className="muted">No pull requests in this period.</p> : (
+                <ul className="gh-repos">
+                  {active.map((r) => {
+                    const list = prs.filter((p) => p.repo === r.repo);
+                    const share = (list.filter(isAi).length / list.length) * 100;
+                    return (
+                      <li key={r.repo}>
+                        <Repo name={r.repo} />
+                        <span className="gh-track"><span className="gh-fill gh-fill-ai" style={{ width: `${share}%` }} /></span>
+                        <span className="gh-repo-num"><strong>{list.length}</strong> PR{list.length === 1 ? "" : "s"} · {Math.round(share)}% agents</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
+              {quiet.length > 0 && <p className="footnote">{quiet.length} more {quiet.length === 1 ? "repository has" : "repositories have"} no pull requests in this period.</p>}
             </section>
             <section className="card">
-              <h2 className="card-title">Recent agent PRs</h2>
+              <h2 className="card-title">Recent pull requests made with agents</h2>
               {ai.length === 0 ? <p className="muted">None in this period.</p> : (
-                <ul className="recap-list">
+                <ul className="gh-prs">
                   {[...ai].sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).slice(0, 8).map((p) => (
                     <li key={`${p.repo}#${p.number}`}>
-                      {p.by && ["claude", "codex", "copilot"].includes(p.by) && <ProviderTag provider={p.by as Provider} />}
-                      <span className="recap-title" title={p.title}>#{p.number} {p.title}<span className="muted"> · {p.origin === "marked" ? `marked: ${p.signal}` : "likely: opened during a session"}</span></span>
+                      <div className="gh-pr-main">
+                        <span className="gh-pr-title"><span className="gh-num">#{p.number}</span> {p.title}</span>
+                        <span className="gh-pr-meta">
+                          {p.by && AGENT_NAME[p.by] && <ProviderTag provider={p.by as Provider} />}
+                          <span className={`gh-sure gh-sure-${p.origin}`}>{p.origin === "marked" ? "Confirmed" : "Likely"}</span>
+                          <span>{why(p)}</span>
+                        </span>
+                        <span className="gh-pr-meta"><Repo name={p.repo} /><span>{since(p.created)} ago</span><span className="gh-add">+{p.additions}</span><span className="gh-del">−{p.deletions}</span></span>
+                      </div>
                       <span className={`badge gh-state-${p.state}`}>{p.state}</span>
                     </li>
                   ))}
@@ -224,12 +262,32 @@ export function GithubView() {
             </section>
           </div>
 
+          {failed.length > 0 && (
+            <section className="card gh-failed">
+              <h2 className="card-title">{failed.length} {failed.length === 1 ? "repository" : "repositories"} I couldn't read</h2>
+              {failed.some((f) => f.error?.startsWith("not visible")) && (
+                <p>
+                  {allAccounts
+                    ? <>None of the GitHub accounts signed in to the GitHub CLI can see these. Sign in with the account that owns them: run <code>gh auth login</code> in a terminal (the CLI keeps several accounts), then press Refresh.</>
+                    : <>The account the GitHub CLI is using right now can't see these, usually because they belong to another GitHub account of yours.</>}
+                </p>
+              )}
+              {!allAccounts && failed.some((f) => f.error?.startsWith("not visible")) && (
+                <div className="composer-buttons">
+                  <button type="button" className="primary" disabled={loading} onClick={useAllAccounts}>Also use my other signed-in accounts</button>
+                  <span className="muted">Each account is used only to read pull requests and issues. Its sign-in stays with the GitHub CLI.</span>
+                </div>
+              )}
+              <ul className="gh-failed-list">{failed.map((f) => <li key={f.repo}><Repo name={f.repo} /><span className="muted">{f.error}</span></li>)}</ul>
+            </section>
+          )}
+
           <p className="footnote">
             <strong>Marked</strong> PRs carry a sign of an agent: its bot account, a <code>claude/</code>, <code>codex/</code> or <code>copilot/</code> branch, a footer or co-author line, or a label.
             <strong> Likely</strong> PRs have no sign but were opened while one of your agent sessions in that project was running, so they are a good guess, not proof. Bot PRs (like Dependabot) are kept out of the comparison. This measures how often agents are involved, not how good their work is.
           </p>
         </>
       )}
-    </>
+    </div>
   );
 }

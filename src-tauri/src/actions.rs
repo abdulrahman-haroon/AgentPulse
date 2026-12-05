@@ -349,8 +349,49 @@ pub fn gh_available() -> bool {
 }
 
 /// Runs the GitHub CLI with fixed arguments: no shell, no user text, output and time capped.
-/// Auth is whatever the user already signed in with; Jharoka never reads the token.
+/// Auth is the user's own `gh` sign-in.
 pub fn run_gh(args: &[&str]) -> Result<String, String> {
+    run_gh_as(args, None)
+}
+
+fn valid_login(name: &str) -> bool {
+    (1..=39).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// The accounts `gh` is signed in with on github.com, and whether each is the active one (text of `gh auth status`).
+pub fn parse_gh_accounts(status: &str) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for line in status.lines() {
+        if let Some((_, rest)) = line.split_once("Logged in to github.com account ") {
+            let name = rest.split_whitespace().next().unwrap_or("");
+            if valid_login(name) {
+                out.push((name.to_string(), false));
+            }
+        } else if line.contains("Active account: true") {
+            if let Some(last) = out.last_mut() {
+                last.1 = true;
+            }
+        }
+    }
+    out
+}
+
+pub fn gh_accounts() -> Vec<(String, bool)> {
+    run_gh(&["auth", "status", "--hostname", "github.com"]).map(|t| parse_gh_accounts(&t)).unwrap_or_default()
+}
+
+/// A signed-in account's token, only to query as that account for one fetch: handed to `gh` through
+/// its environment, never written to disk, logged or sent to the window.
+pub fn gh_token(user: &str) -> Result<String, String> {
+    if !valid_login(user) {
+        return Err("Unknown account.".into());
+    }
+    let t = run_gh(&["auth", "token", "--hostname", "github.com", "--user", user])?;
+    let t = t.trim();
+    if (20..=255).contains(&t.len()) && t.chars().all(|c| c.is_ascii_graphic()) { Ok(t.to_string()) } else { Err("No token for that account.".into()) }
+}
+
+pub fn run_gh_as(args: &[&str], token: Option<&str>) -> Result<String, String> {
     let exe = find_on_path(if cfg!(windows) { &["gh.exe"] } else { &["gh"] }).ok_or("The GitHub CLI (`gh`) is not installed.")?;
     let mut cmd = command(&exe);
     cmd.args(args)
@@ -362,6 +403,9 @@ pub fn run_gh(args: &[&str]) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(t) = token {
+        cmd.env("GH_TOKEN", t);
+    }
     flags(&mut cmd, CREATE_NO_WINDOW);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let mut out = child.stdout.take().ok_or("no output")?;
@@ -651,5 +695,13 @@ mod tests {
         assert!(!valid_model("<synthetic>"));
         assert!(!valid_model("--dangerously-skip-permissions"));
         assert!(r.views().is_empty());
+    }
+
+    #[test]
+    fn reads_signed_in_accounts_from_gh_status() {
+        let text = "github.com\n  ✓ Logged in to github.com account abdul-haroon (keyring)\n  - Active account: true\n\n  ✓ Logged in to github.com account N9889_wingh (keyring)\n  - Active account: false\n";
+        assert_eq!(parse_gh_accounts(text), [("abdul-haroon".to_string(), true), ("N9889_wingh".to_string(), false)]);
+        assert!(parse_gh_accounts("You are not logged in").is_empty());
+        assert!(!valid_login("a b") && !valid_login("") && !valid_login("a;b") && valid_login("N98_x-y"));
     }
 }
