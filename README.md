@@ -11,7 +11,7 @@ See your AI coding agents, sessions, and usage in one place. Jharoka runs locall
 - **Live monitoring:** See which sessions and sub-agents are working, finished, or need attention. Get desktop notifications and optional sound alerts.
 - **Sessions and projects:** Search and organize sessions, read conversations, create handoff briefs, and explore work by project or in an interactive graph.
 - **Usage insights:** See tokens, estimated API costs, usage trends, and plan limits. Copilot sessions also show locally reported AI credits.
-- **Floating widget:** Keep agent status, plan usage, and session controls visible while you work. Toggle it with **Ctrl+Shift+Alt+P**.
+- **Floating widget:** Keep agent status and session controls visible while you work; show or hide plan usage in widget options. Toggle the widget with **Ctrl+Shift+Alt+P**.
 - **GitHub activity:** Opt in to view pull requests and issues for detected local repositories, filter by account or repository, and preview pull request changes on request.
 - **Claude Code actions:** Optionally approve or deny permission requests, resume sessions, and send quick replies. Jharoka never auto-approves requests.
 

@@ -14,6 +14,7 @@ const WIDENED_KEY = "agentpulse.widgetWidened";
 const GRAPH_KEY = "agentpulse.widgetGraph";
 const SHRINK_KEY = "agentpulse.widgetAutoShrink";
 const FADE_KEY = "agentpulse.widgetFade";
+const SHOW_LIMITS_KEY = "agentpulse.widgetShowLimits";
 const DISMISSED_KEY = "agentpulse.widgetDismissed";
 const DEFAULT_WIDTH = 620; // same as the widget's width in tauri.conf.json
 
@@ -50,7 +51,6 @@ function store(key: string, value: unknown) {
 }
 
 const FOLDED_KEY = "agentpulse.widgetFolded";
-const FOLDED_LIMITS_KEY = "agentpulse.widgetFoldedLimits";
 const ORDER: Provider[] = ["claude", "copilot", "codex"];
 const RANK: Record<Session["state"], number> = { needs_you: 0, working: 1, done: 2, idle: 3 };
 
@@ -80,7 +80,7 @@ export default function Widget() {
   const [compact, setCompact] = useState(() => load(COMPACT_KEY, false));
   const [graph, setGraph] = useState(() => load(GRAPH_KEY, false));
   const [folded, setFolded] = useState<Provider[]>(() => load(FOLDED_KEY, []));
-  const [foldedLimits, setFoldedLimits] = useState<Provider[]>(() => load(FOLDED_LIMITS_KEY, []));
+  const [showLimits, setShowLimits] = useState(() => load(SHOW_LIMITS_KEY, true));
   const [failed, setFailed] = useState<{ id: string; error: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const pending = data?.approvals.length ?? 0;
@@ -202,11 +202,6 @@ export default function Widget() {
     setFolded(next);
     store(FOLDED_KEY, next);
   };
-  const toggleLimits = (p: Provider) => {
-    const next = foldedLimits.includes(p) ? foldedLimits.filter((x) => x !== p) : [...foldedLimits, p];
-    setFoldedLimits(next);
-    store(FOLDED_LIMITS_KEY, next);
-  };
   // A row click goes to where the session lives (its project in VS Code), not to the dashboard.
   const reveal = (id: string) => {
     setFailed(null);
@@ -216,7 +211,7 @@ export default function Widget() {
   const flipSound = () => data && setSound(!data.sound_enabled).then(reload).catch(() => {});
 
   const now = Date.now();
-  const groups = data ? groupByAgent({ ...data, sessions }, unchecked) : [];
+  const groups = data ? groupByAgent({ ...data, sessions }, unchecked).filter((g) => showLimits || g.sessions.length > 0) : [];
   // Same title in the same project: show the start time so they can be told apart.
   const seen = new Set<string>();
   const twins = new Set<string>();
@@ -291,12 +286,9 @@ export default function Widget() {
                     {!open && g.sessions.some((s) => unchecked.has(s.id)) && <span className="wv-flag wv-flag-new">{g.sessions.filter((s) => unchecked.has(s.id)).length} new</span>}
                     {g.today && <span className="wv-gtoday" title="Today">{g.today}</span>}
                   </button>
-                  {open && g.limits.length > 0 && (
+                  {open && showLimits && g.limits.length > 0 && (
                     <div className="wv-plan">
-                      <button type="button" className="wv-plan-toggle" aria-label={`${foldedLimits.includes(g.provider) ? "Show" : "Hide"} ${g.label} plan usage`} aria-expanded={!foldedLimits.includes(g.provider)} onClick={() => toggleLimits(g.provider)}>
-                        <ChevronIcon size={12} up={!foldedLimits.includes(g.provider)} /> Plan usage
-                      </button>
-                      {!foldedLimits.includes(g.provider) && <div className="wv-limits" aria-label={`${g.label} plan usage`}>
+                      <div className="wv-limits" aria-label={`${g.label} plan usage`}>
                         {g.limits.map((l) => (
                           <div key={l.window} className={`wv-limit ${l.used_percent >= 90 ? "wv-limit-high" : l.used_percent >= 70 ? "wv-limit-mid" : ""}`} title={`${l.window}${l.estimate ? " (estimate)" : ""}`}>
                             <span className="wv-limit-head">
@@ -307,7 +299,7 @@ export default function Widget() {
                             {l.resets_at && <span className="wv-limit-reset">resets in {duration(new Date(l.resets_at).getTime() - now)}{l.estimate ? " · est." : ""}</span>}
                           </div>
                         ))}
-                      </div>}
+                      </div>
                     </div>
                   )}
                   {open && (
@@ -364,6 +356,7 @@ export default function Widget() {
 
       {options && (
         <div className="w-options">
+          <label><input type="checkbox" checked={showLimits} onChange={(e) => { setShowLimits(e.target.checked); store(SHOW_LIMITS_KEY, e.target.checked); }} /> Show plan usage</label>
           <label><input type="checkbox" checked={autoShrink} onChange={(e) => { setAutoShrink(e.target.checked); setPeek(false); store(SHRINK_KEY, e.target.checked); }} /> Shrink when all is quiet</label>
           <label><input type="checkbox" checked={fade} onChange={(e) => { setFade(e.target.checked); store(FADE_KEY, e.target.checked); }} /> Fade until the mouse is over it</label>
         </div>
