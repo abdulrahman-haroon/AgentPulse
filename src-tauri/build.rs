@@ -19,6 +19,7 @@ fn main() {
         "github_progress",
         "open_github",
         "stop_session",
+        "mark_session_idle",
         "github_accounts",
         "test_push",
         "test_sound",

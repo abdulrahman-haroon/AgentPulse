@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { focusSession, markAllChecked, openDashboard, setSound, stopSession, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
+import { focusSession, markAllChecked, markSessionIdle, openDashboard, setSound, stopSession, toggleWidget, useDashboard, type Dashboard, type Provider, type Session } from "./api";
 import { duration, money, since, tokens } from "./format";
 import { BellIcon, BellOffIcon, ChevronIcon, CloseIcon, ExternalIcon, FolderIcon, GraphIcon, ListIcon, SlidersIcon, SpinIcon, StopIcon } from "./components/Icons";
 import { Graph } from "./components/Graph";
@@ -328,6 +328,9 @@ export default function Widget() {
                             </span>
                           </button>
                           <div className="w-actions">
+                            {!s.can_stop && !s.closed && s.provider === "claude" && (s.state === "working" || s.state === "needs_you") && (
+                              <button type="button" className="w-chip" title="Jharoka can't see this session's program. If you know it is not running, show it as idle." onClick={() => rowAction(s.id, () => markSessionIdle(s.id))}>Not running?</button>
+                            )}
                             {s.can_stop && (stopAsk === s.id ? (
                               <span className="w-chips" role="alertdialog" aria-label="Stop this session">
                                 <button type="button" className="w-chip w-chip-danger" title="Ends the Claude Code program in its terminal. Files it already wrote stay." onClick={() => { setStopAsk(null); rowAction(s.id, () => stopSession(s.id)); }}>Stop session?</button>

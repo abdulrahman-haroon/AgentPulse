@@ -157,6 +157,17 @@ async fn github_stats(app: AppHandle, refresh: bool) -> Result<github::GithubSta
     .await
 }
 
+/// "It is not running": shows a session as idle without ending anything, for the ones Jharoka has no
+/// process for (started before its hooks recorded one, or its terminal vanished).
+#[tauri::command]
+fn mark_session_idle(state: TauriState<'_, AppState>, id: String) -> Result<(), String> {
+    if !actions::is_uuid(&id) {
+        return Err("Invalid session id.".into());
+    }
+    state.stopped.lock().map_err(|e| e.to_string())?.insert(id, Timestamp::now());
+    Ok(())
+}
+
 /// Ends the Claude Code process of a terminal session that is working or waiting. The process id comes
 /// from our own hook record of that session, never from the window, and must still be Claude Code.
 #[tauri::command]
@@ -165,12 +176,28 @@ async fn stop_session(app: AppHandle, id: String) -> Result<(), String> {
         if !actions::is_uuid(&id) {
             return Err("Invalid session id.".into());
         }
-        let (pid, cli) = {
+        let (recorded, cli, launched) = {
             let live = state.live.lock().map_err(|e| e.to_string())?;
             let cache = state.cache.lock().map_err(|e| e.to_string())?;
-            (live.get(&id).and_then(|l| l.agent_pid), cache.meta().get(id.as_str()).is_some_and(|m| m.entrypoint == "cli"))
+            let meta = cache.meta();
+            let m = meta.get(id.as_str());
+            (live.get(&id).and_then(|l| l.agent_pid), m.is_some_and(|m| m.entrypoint == "cli"), m.is_some_and(|m| m.last_prompt.contains(starter::BRIEF_FILE)))
         };
-        let pid = pid.filter(|_| cli).ok_or("Jharoka only knows how to stop terminal sessions that started after Jharoka's hooks were connected.")?;
+        if !cli {
+            return Err("Only terminal sessions can be stopped from here.".into());
+        }
+        let pid = match recorded {
+            Some(pid) => pid,
+            None if launched => match actions::launched_agents().as_slice() {
+                [only] => *only,
+                [] => {
+                    state.stopped.lock().map_err(|e| e.to_string())?.insert(id, Timestamp::now());
+                    return Err("No Claude Code program is running for it any more, so it is now shown as idle.".into());
+                }
+                _ => return Err("More than one Jharoka setup session is running, so Jharoka can't tell which is this one. Close its terminal window yourself.".into()),
+            },
+            None => return Err("Jharoka only knows how to stop sessions it started, or terminal sessions that began after its hooks were connected.".into()),
+        };
         actions::stop_agent(pid)?;
         state.stopped.lock().map_err(|e| e.to_string())?.insert(id, Timestamp::now());
         Ok(())
@@ -495,6 +522,7 @@ fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
     let background = cache.background(now.timestamp());
     let muted = state.mutes.lock().map_err(|e| e.to_string())?;
     let stopped = state.stopped.lock().map_err(|e| e.to_string())?;
+    let meta = cache.meta();
     for v in &mut d.sessions {
         v.background = background.get(v.id.as_str()).copied().unwrap_or(0);
         let session = live.get(&v.id).filter(|_| v.entrypoint == "cli");
@@ -507,8 +535,11 @@ fn build_dashboard(state: &AppState) -> Result<stats::Dashboard, String> {
             v.closed = Some("stopped");
         } else if busy && (agent_alive == Some(false) || (agent_alive.is_none() && window_open == Some(false))) {
             v.closed = Some("closed");
+        } else if busy && v.provider == logs::Provider::Claude && agent_alive.is_none() && window_open.is_none() && v.last_active.parse::<Timestamp>().is_ok_and(|t| stats::quiet_too_long(t, now.timestamp(), v.background)) {
+            v.closed = Some("quiet");
         }
-        v.can_stop = busy && v.closed.is_none() && agent_alive == Some(true);
+        let launched = meta.get(v.id.as_str()).is_some_and(|m| m.last_prompt.contains(starter::BRIEF_FILE));
+        v.can_stop = busy && v.closed.is_none() && (agent_alive == Some(true) || (agent_alive.is_none() && v.entrypoint == "cli" && launched));
         if v.closed.is_some() {
             v.state = "idle";
             v.message.clear();
@@ -1350,6 +1381,7 @@ pub fn run() {
             github_progress,
             open_github,
             stop_session,
+            mark_session_idle,
             github_accounts,
             test_push,
             test_sound,

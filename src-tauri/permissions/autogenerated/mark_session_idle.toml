@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mark-session-idle"
+description = "Enables the mark_session_idle command without any pre-configured scope."
+commands.allow = ["mark_session_idle"]
+
+[[permission]]
+identifier = "deny-mark-session-idle"
+description = "Denies the mark_session_idle command without any pre-configured scope."
+commands.deny = ["mark_session_idle"]

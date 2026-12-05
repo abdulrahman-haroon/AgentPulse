@@ -334,6 +334,20 @@ pub fn is_agent_process(pid: u32) -> bool {
     process_name(pid).is_some_and(|n| matches!(n.as_str(), "claude" | "node"))
 }
 
+/// Claude Code processes started with Jharoka's brief line (their command line carries it), newest
+/// first. Used for sessions Jharoka launched but has no recorded process for.
+#[cfg(windows)]
+pub fn launched_agents() -> Vec<u32> {
+    let Some(exe) = find_on_path(&["powershell.exe"]) else { return vec![] };
+    let script = format!("Get-CimInstance Win32_Process -Filter \"Name='claude.exe' OR Name='node.exe'\" | Where-Object {{ $_.CommandLine -like '*{}*' }} | Sort-Object CreationDate -Descending | ForEach-Object {{ $_.ProcessId }}", crate::starter::BRIEF_FILE);
+    let Ok((true, out, _)) = capture(&exe, &["-NoProfile", "-NonInteractive", "-Command", &script], None, std::time::Duration::from_secs(20)) else { return vec![] };
+    out.lines().filter_map(|l| l.trim().parse::<u32>().ok()).collect()
+}
+#[cfg(not(windows))]
+pub fn launched_agents() -> Vec<u32> {
+    vec![]
+}
+
 /// Ends a Claude Code terminal session: the process and whatever it started (a running command).
 /// Files it already wrote stay as they are.
 pub fn stop_agent(pid: u32) -> Result<(), String> {

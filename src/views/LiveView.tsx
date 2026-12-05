@@ -143,6 +143,11 @@ export function LiveView({ data, hooksMissing, statusLineOn, onSettings, onRefre
             whether that terminal window and the Claude Code program are still there. If they are gone, the session is shown as idle (“Terminal closed”) instead of
             “Working”, and it stops counting as busy or as needing you.
           </dd>
+          <dt>Quiet for 15+ min</dt>
+          <dd>
+            A session whose terminal Jharoka can't see, and that has written nothing for 15 minutes, is shown as idle. If it is really still running, it goes back to
+            “Working” the moment it writes again. <strong>Not running?</strong> does the same right away, when you know a session is dead.
+          </dd>
           <dt>Stop</dt>
           <dd>
             The Stop button ends the Claude Code program of a terminal session that is working or waiting, and anything it started (a running command). Files it already

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cancelReply, dismissReply, focusSession, openSession, sendReply, setMute, stopSession, type PermissionMode, type Reply, type Session } from "../api";
+import { cancelReply, dismissReply, focusSession, markSessionIdle, openSession, sendReply, setMute, stopSession, type PermissionMode, type Reply, type Session } from "../api";
 import { money, since } from "../format";
 import { StatusBadge } from "./StatusBadge";
 import { BellOffIcon, CloseIcon, SpinIcon } from "./Icons";
@@ -31,9 +31,12 @@ const MUTES: [string, string, string][] = [
   ["project:0", "This project, until unmuted", "Project, always"],
 ];
 
-export function ClosedChip({ closed }: { closed: "closed" | "stopped" }) {
+export function ClosedChip({ closed }: { closed: "closed" | "stopped" | "quiet" }) {
+  if (closed === "quiet") {
+    return <span className="closed-chip" title="Claude has written nothing for 15+ minutes and Jharoka can't see its program, so it is shown as idle. If it is really still running, it shows as working again as soon as it writes something.">Quiet for 15+ min</span>;
+  }
   return closed === "stopped" ? (
-    <span className="closed-chip" title="You stopped this session from Jharoka, so it can't be working. It shows as idle until it does something new.">Stopped by you</span>
+    <span className="closed-chip" title="You stopped this session or marked it as not running, so it is shown as idle until it does something new.">Stopped by you</span>
   ) : (
     <span className="closed-chip" title="Its terminal window or the Claude Code program was closed, so it can't be working. Jharoka shows it as idle.">Terminal closed</span>
   );
@@ -169,6 +172,9 @@ export function SessionCard({ s, reply, now }: { s: Session; reply?: Reply; now:
         <span className="session-actions">
           {s.has_terminal && <button className="ghost" disabled={busy} onClick={() => run(() => focusSession(s.id))}>Show terminal</button>}
           {open && <button className="ghost" disabled={busy} onClick={() => run(() => (s.provider === "claude" ? openSession(s.id) : focusSession(s.id)))}>{open}</button>}
+          {!s.can_stop && !s.closed && s.provider === "claude" && (s.state === "working" || s.state === "needs_you") && (
+            <button className="ghost" disabled={busy} title="Jharoka can't see this session's program, so it can't stop it. If you know it is not running, show it as idle." onClick={() => run(() => markSessionIdle(s.id))}>Not running?</button>
+          )}
           {s.can_stop && !stopping && <button className="ghost danger-ghost" title="End this Claude Code session. Click to see what that does." onClick={() => setStopping(true)}>Stop</button>}
           {canReply && !composing && <button className="primary" onClick={() => setComposing(true)}>Reply</button>}
           <MuteControl compact s={s} run={run} />

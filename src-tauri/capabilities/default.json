@@ -21,6 +21,7 @@
     "allow-github-progress",
     "allow-open-github",
     "allow-stop-session",
+    "allow-mark-session-idle",
     "allow-github-accounts",
     "allow-test-push",
     "allow-test-sound",

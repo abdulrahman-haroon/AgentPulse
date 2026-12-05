@@ -55,7 +55,7 @@ pub struct SessionView {
     pub has_terminal: bool,
     /// "session" or "project" while muted.
     pub muted: Option<&'static str>,
-    /// Why a session that looked busy is shown as idle: "closed" (its terminal or process is gone) or "stopped" (the user stopped it).
+    /// Why a session that looked busy is shown as idle: "closed" (its terminal or process is gone), "quiet" (silent for 15+ minutes, process unknown) or "stopped" (the user stopped it or marked it idle).
     pub closed: Option<&'static str>,
     /// Jharoka can end this session's Claude Code process (terminal session, still running, process known).
     pub can_stop: bool,
@@ -101,6 +101,12 @@ fn agent_view(a: &SubAgent, now: Timestamp) -> AgentView {
         cost: a.cost,
         model: a.model.clone(),
     }
+}
+
+/// A session whose hooks still say "working" or "needs you" but whose log has been silent longer than a
+/// long tool call could explain, and nothing is known about its process: most likely closed or killed.
+pub fn quiet_too_long(last_active: Timestamp, now: Timestamp, background: usize) -> bool {
+    background == 0 && now.duration_since(last_active) >= UNFINISHED_TURN_GRACE
 }
 
 /// Live state of a session from an agent without hooks (Codex, Copilot), from its logs alone.
@@ -589,6 +595,14 @@ mod tests {
 
     fn live(state: State, since: Timestamp) -> Live {
         Live { state, since, project: "demo".into(), message: "Allow Bash?".into(), terminal: None, agent_pid: None }
+    }
+
+    #[test]
+    fn silence_past_the_grace_period_means_quiet() {
+        let now: Timestamp = "2026-06-15T12:00:00Z".parse().unwrap();
+        assert!(quiet_too_long("2026-06-15T11:44:00Z".parse().unwrap(), now, 0));
+        assert!(!quiet_too_long("2026-06-15T11:50:00Z".parse().unwrap(), now, 0));
+        assert!(!quiet_too_long("2026-06-15T10:00:00Z".parse().unwrap(), now, 2));
     }
 
     #[test]

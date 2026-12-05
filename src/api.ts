@@ -47,7 +47,7 @@ export type Session = {
   has_terminal: boolean;
   muted: "session" | "project" | null;
   /** Shown as idle because its terminal or process is gone, or because you stopped it from here. */
-  closed: "closed" | "stopped" | null;
+  closed: "closed" | "stopped" | "quiet" | null;
   /** Jharoka can end this terminal session's Claude Code process. */
   can_stop: boolean;
 };
@@ -302,3 +302,4 @@ export const githubProgress = () => invoke<GithubProgress>("github_progress");
 export const githubAccounts = () => invoke<string[]>("github_accounts");
 export const openGithub = (url: string) => invoke("open_github", { url });
 export const stopSession = (id: string) => invoke("stop_session", { id });
+export const markSessionIdle = (id: string) => invoke("mark_session_idle", { id });
