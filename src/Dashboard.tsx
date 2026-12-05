@@ -15,8 +15,10 @@ import { SetupView } from "./views/SetupView";
 import { RecapView } from "./views/RecapView";
 import { StartView } from "./views/StartView";
 import { UpdatesCard } from "./components/UpdatesCard";
+import { HomeView } from "./views/HomeView";
 
 const PAGES = [
+  { id: "home", group: "Watch", label: "Home", icon: <ChartIcon />, subtitle: "Your agents and activity at a glance" },
   { id: "live", group: "Watch", label: "Live", icon: <PulseIcon />, subtitle: "Every agent session and sub-agent, right now" },
   { id: "sessions", group: "Watch", label: "Sessions", icon: <ListIcon />, subtitle: "Find, organize and hand off your conversations" },
   { id: "recap", group: "Watch", label: "Recap", icon: <CheckIcon size={18} />, subtitle: "What got done on a day, and how long it waited for you" },
@@ -33,7 +35,7 @@ const MAIN_GROUPS = ["Watch", "Build", "Analyze"] as const;
 type PageId = (typeof PAGES)[number]["id"];
 
 export default function Dashboard() {
-  const [page, setPage] = useState<PageId>("live");
+  const [page, setPage] = useState<PageId>("home");
   const [fast, setFast] = useState(false);
   // The project picked on the Projects page, preselected on Sessions.
   const [project, setProject] = useState("");
@@ -57,7 +59,7 @@ export default function Dashboard() {
   useEffect(recheck, [recheck]);
   // A new approval request jumps to the Live page, where the card is.
   const approvalCount = data?.approvals.length ?? 0;
-  useEffect(() => { if (approvalCount > 0) setPage("live"); }, [approvalCount]);
+  useEffect(() => { if (approvalCount > 0) { setOpenSessionId(null); setPage("live"); } }, [approvalCount]);
   // One quiet update check per launch (opt-out in Settings). Failures stay silent here.
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   useEffect(() => { if (autoCheckEnabled()) checkUpdate().then(setUpdate).catch(() => {}); }, []);
@@ -70,6 +72,13 @@ export default function Dashboard() {
     data.working && `${data.working} working`,
     data.agents_running && `${data.agents_running} sub‑agent${data.agents_running === 1 ? "" : "s"}`, // non-breaking hyphen
   ].filter(Boolean).join(" · ") || "All quiet";
+  const navigate = (target: PageId) => {
+    setProject("");
+    setQuery("");
+    setOpenProject(null);
+    setOpenSessionId(null);
+    setPage(target);
+  };
 
   return (
     <div className="app">
@@ -89,13 +98,7 @@ export default function Dashboard() {
                 key={p.id}
                 className={`nav ${page === p.id ? "nav-on" : ""}`}
                 aria-current={page === p.id ? "page" : undefined}
-                onClick={() => {
-                  setProject("");
-                  setQuery("");
-                  setOpenProject(null);
-                  setOpenSessionId(null);
-                  setPage(p.id);
-                }}
+                onClick={() => navigate(p.id)}
               >
                 {p.icon}
                 <span className="nav-label">{p.label}</span>
@@ -127,7 +130,7 @@ export default function Dashboard() {
                 aria-label={p.label}
                 onClick={() => {
                   setSetupTab("general");
-                  setPage(p.id);
+                  navigate(p.id);
                 }}
               >
                 {p.icon}
@@ -178,12 +181,14 @@ export default function Dashboard() {
           <ProjectsView data={data} selected={openProject} onSelect={setOpenProject} onOpenSession={setOpenSessionId} />
         ) : !data ? (
           <PageSkeleton />
+        ) : page === "home" ? (
+          <HomeView data={data} onNavigate={navigate} onOpenSession={setOpenSessionId} />
         ) : page === "live" ? (
           <LiveView data={data} hooksMissing={!!hooks && hooks.missing.some((m) => m !== "StatusLine")} statusLineOn={!!hooks && !hooks.missing.includes("StatusLine")} onSettings={() => { setSetupTab("agents"); setPage("setup"); }} onRefresh={reload} onOpenSession={setOpenSessionId} />
         ) : page === "insights" ? (
-          <InsightsView data={data} />
+          <InsightsView data={data} onOpenGithub={() => navigate("github")} />
         ) : (
-          <HistoryView data={data} />
+          <HistoryView data={data} onOpenGithub={() => navigate("github")} />
         )}
       </main>
     </div>

@@ -5,6 +5,7 @@ import { findings, modelStats, projection, rates, topSessions, weekOverWeek } fr
 import { useSessionRows, withinDays } from "../useSessionRows";
 import { ProviderTag } from "../components/Agents";
 import { AlertIcon, CheckIcon } from "../components/Icons";
+import { GithubSnapshot } from "../components/GithubSnapshot";
 
 function Stat({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
   return (
@@ -16,11 +17,11 @@ function Stat({ label, value, note }: { label: string; value: React.ReactNode; n
   );
 }
 
-export function InsightsView({ data }: { data: Dashboard }) {
-  const { rows } = useSessionRows();
+export function InsightsView({ data, onOpenGithub }: { data: Dashboard; onOpenGithub: () => void }) {
+  const { rows, error } = useSessionRows();
   const month = withinDays(rows ?? [], 30);
   const today = new Date().toLocaleDateString("en-CA");
-  const proj = projection(data.daily, today);
+  const proj = projection(data.month_cost, today);
   const week = weekOverWeek(data.daily);
   const rate = rates(month);
   const found = findings(month);
@@ -37,6 +38,7 @@ export function InsightsView({ data }: { data: Dashboard }) {
 
   return (
     <>
+      {error && <p className="callout callout-error" role="alert">Couldn't load session analysis: {error}</p>}
       <div className="ins-top">
         <section className="card ins-hero">
           <div className="ins-hero-head">
@@ -73,6 +75,7 @@ export function InsightsView({ data }: { data: Dashboard }) {
         </section>
       </div>
 
+      <GithubSnapshot days={30} onOpen={onOpenGithub} />
       <div className="ins-row">
         <section className="card">
           <h2 className="card-title">This month</h2>
@@ -172,7 +175,8 @@ export function InsightsView({ data }: { data: Dashboard }) {
 
       <p className="footnote">
         Costs are what these tokens would cost at API prices (Anthropic for Claude, OpenAI for Codex). Subscription
-        plans aren't billed per token, and Copilot bills per request, so its sessions show tokens but no cost.
+        plans aren't billed per token. Copilot credit values are shown separately in session views and are not included in these costs.
+        Session-based 30-day figures include the available history of sessions active in that period. GitHub accounts do not change these local log totals.
       </p>
     </>
   );

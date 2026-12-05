@@ -6,18 +6,6 @@ import { providerName } from "./Agents";
 
 const levelOf = (p: number) => (p >= 90 ? "limit-high" : p >= 70 ? "limit-mid" : "");
 
-function Ring({ percent, estimate }: { percent: number; estimate: boolean }) {
-  const r = 26;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg className="ring" viewBox="0 0 64 64" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
-      <circle className="ring-bg" cx="32" cy="32" r={r} />
-      <circle className={`ring-fg ${levelOf(percent)}`} cx="32" cy="32" r={r} strokeDasharray={`${(Math.max(1, percent) / 100) * c} ${c}`} transform="rotate(-90 32 32)" />
-      <text x="32" y="37" textAnchor="middle">{estimate ? "~" : ""}{Math.round(percent)}<tspan className="ring-pct">%</tspan></text>
-    </svg>
-  );
-}
-
 /** Plan usage as one tile per limit. Codex and Claude Code report real numbers (as of their last
  *  update); Copilot's and Claude's VS Code figures are estimates from this computer's logs. */
 export function LimitBars({ limits, now }: { limits: PlanLimit[]; now: number }) {
@@ -27,17 +15,28 @@ export function LimitBars({ limits, now }: { limits: PlanLimit[]; now: number })
         const age = l.as_of ? now - new Date(l.as_of).getTime() : 0;
         const full = fullAt(l, now);
         const resets = l.resets_at ? duration(new Date(l.resets_at).getTime() - now) : null;
+        const percent = Math.round(l.used_percent);
         return (
           <li key={`${l.provider}-${l.window}`} className={`limit-tile ${levelOf(l.used_percent)}`}>
-            <Ring percent={l.used_percent} estimate={l.estimate} />
+            <div className="limit-heading">
+              <div className="limit-name">
+                <span className={`limit-agent limit-agent-${l.provider}`}>{providerName(l.provider)}</span>
+                <strong className="limit-window">{l.window}</strong>
+              </div>
+              {l.estimate && <span className="limit-tag" title="Estimated from this computer's logs, not reported by the agent">Estimate</span>}
+            </div>
+            <div className="limit-usage">
+              <span className="limit-percent">{l.estimate ? "~" : ""}{percent}<span>%</span></span>
+              <span className="limit-used">used</span>
+            </div>
+            <div className="limit-meter" role="meter" aria-label={`${providerName(l.provider)} ${l.window} usage`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, percent))} aria-valuetext={`${l.estimate ? "Approximately " : ""}${percent}% used`}>
+              <div className="limit-meter-fill" style={{ width: `${Math.max(0, Math.min(100, l.used_percent))}%` }} />
+            </div>
             <div className="limit-info">
-              <span className={`limit-agent limit-agent-${l.provider}`}>{providerName(l.provider)}</span>
-              <strong className="limit-window">{l.window}</strong>
               {resets && <span className="limit-line">Resets in {resets}</span>}
               {l.detail && <span className="limit-line">{l.detail}</span>}
               {full !== null && <span className="limit-line limit-warn">Full in {duration(full - now)} at this pace</span>}
               {age > 5 * 60_000 && <span className="limit-line">Updated {duration(age)} ago</span>}
-              {l.estimate && <span className="limit-tag" title="Estimated from this computer's logs, not reported by the agent">Estimate</span>}
             </div>
           </li>
         );
@@ -160,25 +159,44 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** Requests by weekday × hour. One hue; intensity = volume; empty cells recede. */
 export function Heatmap({ grid }: { grid: number[][] }) {
   const [hover, setHover] = useState<{ d: number; h: number } | null>(null);
+  const [cursor, setCursor] = useState({ d: 0, h: 0 });
+  const ref = useRef<HTMLDivElement>(null);
   const max = Math.max(1, ...grid.flat());
   const hv = hover ? grid[hover.d][hover.h] : 0;
+  const peak = grid.flatMap((row, d) => row.map((value, h) => ({ d, h, value }))).reduce<{ d: number; h: number; value: number } | null>((best, cell) => !best || cell.value > best.value ? cell : best, null);
+  const move = (e: React.KeyboardEvent, d: number, h: number) => {
+    const change = e.key === "ArrowRight" ? [0, 1] : e.key === "ArrowLeft" ? [0, -1] : e.key === "ArrowDown" ? [1, 0] : e.key === "ArrowUp" ? [-1, 0] : null;
+    if (!change) return;
+    e.preventDefault();
+    const next = { d: Math.max(0, Math.min(grid.length - 1, d + change[0])), h: Math.max(0, Math.min(grid[d].length - 1, h + change[1])) };
+    setCursor(next);
+    ref.current?.querySelector<HTMLButtonElement>(`[data-cell="${next.d}-${next.h}"]`)?.focus();
+  };
   return (
     <div className="heatmap-wrap" onMouseLeave={() => setHover(null)}>
-      <div className="heatmap" role="img" aria-label="Requests by weekday and hour, last 30 days">
+      <div className="heatmap" role="grid" aria-label="Requests by weekday and hour, last 30 days" ref={ref}>
         {grid.map((row, d) => (
-          <div className="heatmap-row" key={d}>
-            <span className="tick heatmap-day">{DAYS[d]}</span>
+          <div className="heatmap-row" role="row" key={d}>
+            <span className="tick heatmap-day" role="rowheader">{DAYS[d]}</span>
             {row.map((v, h) => (
-              <span
+              <button
                 key={h}
+                type="button"
+                role="gridcell"
+                data-cell={`${d}-${h}`}
+                tabIndex={cursor.d === d && cursor.h === h ? 0 : -1}
+                aria-label={`${DAYS[d]} ${h}:00 to ${h + 1}:00, ${v} requests`}
                 className={`cell ${v === 0 ? "cell-empty" : ""}`}
                 style={v ? { opacity: 0.25 + 0.75 * (v / max) } : undefined}
                 onMouseEnter={() => setHover({ d, h })}
+                onFocus={() => { setCursor({ d, h }); setHover({ d, h }); }}
+                onBlur={() => setHover(null)}
+                onKeyDown={(e) => move(e, d, h)}
               />
             ))}
           </div>
         ))}
-        <div className="heatmap-row">
+        <div className="heatmap-row" aria-hidden="true">
           <span className="heatmap-day" />
           {Array.from({ length: 24 }, (_, h) => (
             <span key={h} className="tick heatmap-hour">{h % 6 === 0 ? `${h}:00` : ""}</span>
@@ -186,8 +204,9 @@ export function Heatmap({ grid }: { grid: number[][] }) {
         </div>
       </div>
       <p className="heatmap-readout" aria-live="polite">
-        {hover ? `${DAYS[hover.d]} ${hover.h}:00–${hover.h + 1}:00 · ${hv} request${hv === 1 ? "" : "s"}` : "Hover a cell for details"}
+        {hover ? `${DAYS[hover.d]} ${hover.h}:00–${hover.h + 1}:00 · ${hv} request${hv === 1 ? "" : "s"}` : peak && peak.value > 0 ? `Busiest: ${DAYS[peak.d]} ${peak.h}:00 · ${peak.value} requests` : "No requests yet"}
       </p>
+      <p className="footnote">Hover or use arrow keys to explore hours. Times are local.</p>
     </div>
   );
 }

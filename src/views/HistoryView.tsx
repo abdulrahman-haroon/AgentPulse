@@ -4,21 +4,22 @@ import { money, tokens } from "../format";
 import { DailyBars, Heatmap, RankedBars } from "../components/Charts";
 
 import { sessionHistory } from "../api";
-import { busiestDay, weekdayAverages } from "../analytics";
+import { activeDays, busiestDay, weekdayAverages } from "../analytics";
 import { useSessionRows, withinDays } from "../useSessionRows";
 import { duration } from "../format";
 import { download, sessionsCsv } from "../csv";
+import { GithubSnapshot } from "../components/GithubSnapshot";
 
 const RANGES = [7, 30] as const;
 
-export function HistoryView({ data }: { data: Dashboard }) {
+export function HistoryView({ data, onOpenGithub }: { data: Dashboard; onOpenGithub: () => void }) {
   const [range, setRange] = useState<(typeof RANGES)[number]>(30);
   const days = data.daily.slice(-range);
   const total = days.reduce((s, d) => s + d.cost, 0);
   const totalTokens = days.reduce((s, d) => s + d.tokens, 0);
-  const active = days.filter((d) => d.cost > 0).length;
+  const active = activeDays(days);
   const [error, setError] = useState<string | null>(null);
-  const { rows } = useSessionRows();
+  const { rows, error: rowsError } = useSessionRows();
   const inRange = withinDays(rows ?? [], range);
   const best = busiestDay(days);
   const weekdays = weekdayAverages(days);
@@ -44,10 +45,11 @@ export function HistoryView({ data }: { data: Dashboard }) {
         <button className="ghost" onClick={exportCsv}>Export sessions (CSV)</button>
       </div>
       {error && <p className="reply-error" role="alert">{error}</p>}
+      {rowsError && <p className="reply-error" role="alert">Couldn't load sessions: {rowsError}</p>}
 
       <section className="stats">
         <div className="stat"><span className="stat-label">Spend</span><span className="stat-value">{money(total)}</span><span className="stat-note">{money(active ? total / active : 0)} per active day</span></div>
-        <div className="stat"><span className="stat-label">Busiest day</span><span className="stat-value">{best ? money(best.cost) : "—"}</span><span className="stat-note">{best ? new Date(`${best.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "no usage yet"}</span></div>
+        <div className="stat"><span className="stat-label">Highest-spend day</span><span className="stat-value">{best ? money(best.cost) : "—"}</span><span className="stat-note">{best ? new Date(`${best.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "no priced usage"}</span></div>
         <div className="stat"><span className="stat-label">Sessions</span><span className="stat-value">{inRange.length}</span><span className="stat-note">{active} active {active === 1 ? "day" : "days"}</span></div>
         <div className="stat"><span className="stat-label">Agent time</span><span className="stat-value">{duration(activeSecs * 1000)}</span><span className="stat-note">{tokens(totalTokens)} tokens</span></div>
       </section>
@@ -61,11 +63,14 @@ export function HistoryView({ data }: { data: Dashboard }) {
         </div>
         <DailyBars days={days} />
       </section>
+      <p className="footnote">Usage comes from local agent logs, not GitHub accounts. Agent time includes available history for sessions active in the selected period, not only time within it.</p>
+      <GithubSnapshot days={range} onOpen={onOpenGithub} />
 
       <div className="history-grid">
         <section className="card">
           <h2 className="card-title">Top projects · 30 days</h2>
           <RankedBars items={data.projects} empty="No project activity yet." />
+          <p className="footnote">Up to eight projects ranked by estimated API cost. Copilot credit usage is not a dollar cost.</p>
         </section>
         <section className="card heat-card">
           <h2 className="card-title">When you work · 30 days</h2>

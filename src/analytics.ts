@@ -67,14 +67,14 @@ export function findings(rows: Row[]): Finding[] {
 
 const parse = (d: string) => new Date(`${d}T12:00:00Z`);
 
-export function projection(days: Day[], today: string) {
+export function projection(spent: number, today: string) {
   const [y, m] = today.split("-").map(Number);
-  const prefix = `${y}-${String(m).padStart(2, "0")}-`;
-  const spent = days.filter((d) => d.date.startsWith(prefix)).reduce((s, d) => s + d.cost, 0);
   const dayOfMonth = Number(today.slice(8, 10));
   const length = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return { spent, projected: dayOfMonth > 0 ? (spent / dayOfMonth) * length : 0, dayOfMonth, length };
 }
+
+export const activeDays = (days: { requests: number }[]) => days.filter((d) => d.requests > 0).length;
 
 export function weekOverWeek(days: Day[]) {
   const sum = (list: Day[]) => list.reduce((s, d) => s + d.cost, 0);
